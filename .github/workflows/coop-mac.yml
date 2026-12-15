@@ -6,10 +6,10 @@ name: Co-op Mac build
 # in a private repository.
 on:
   workflow_dispatch:
-
-concurrency:
-  group: coop-mac
-  cancel-in-progress: false
+    inputs:
+      runner:
+        description: 'Mac build machine: macos-latest, macos-15, macos-14 (Apple Silicon) or macos-15-intel'
+        default: macos-latest
 
 permissions:
   contents: read
@@ -17,7 +17,7 @@ permissions:
 jobs:
   mac:
     name: macOS app
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 45
     env:
       SDL_VERSION: 2.32.10
