@@ -1,0 +1,21 @@
+name: Co-op network test (Linux)
+
+# A one-minute test of the network layer of the co-op game on a Linux machine. Started by hand only.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    name: Network test on Linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Build and run the test
+        run: |
+          cc -std=c99 -D_POSIX_C_SOURCE=200809L -D_DEFAULT_SOURCE -Wall -Wextra -Isrc .ci_scripts/coop_socket_test.c src/multiplayer/socket.c -o socket_test
+          ./socket_test 28377

@@ -2,10 +2,14 @@ name: Co-op Mac build
 
 # Builds the Mac app of the co-op version (Intel and Apple Silicon in one app) and keeps the disk image
 # as an artifact of the run. The recipe is the Mac job of Augustus itself, without its upload steps.
+# Started by hand only (gh workflow run coop-mac.yml --ref coop): Mac build minutes count ten times
+# in a private repository.
 on:
-  push:
-    branches: [coop]
   workflow_dispatch:
+
+concurrency:
+  group: coop-mac
+  cancel-in-progress: false
 
 permissions:
   contents: read
