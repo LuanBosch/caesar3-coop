@@ -8,8 +8,8 @@ on:
   workflow_dispatch:
     inputs:
       runner:
-        description: 'Mac build machine: macos-latest, macos-15, macos-14 (Apple Silicon) or macos-15-intel'
-        default: macos-latest
+        description: 'Mac build machine: macos-15 or macos-26 (Apple Silicon), or macos-15-intel'
+        default: macos-15
 
 permissions:
   contents: read
@@ -17,7 +17,7 @@ permissions:
 jobs:
   mac:
     name: macOS app
-    runs-on: ${{ inputs.runner || 'macos-latest' }}
+    runs-on: ${{ inputs.runner || 'macos-15' }}
     timeout-minutes: 45
     env:
       SDL_VERSION: 2.32.10
