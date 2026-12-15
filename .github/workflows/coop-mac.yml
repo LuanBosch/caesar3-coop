@@ -5,8 +5,6 @@ name: Co-op Mac build
 on:
   push:
     branches: [coop]
-    paths-ignore:
-      - '**.md'
   workflow_dispatch:
 
 permissions:
