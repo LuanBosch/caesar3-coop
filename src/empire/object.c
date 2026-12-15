@@ -11,6 +11,7 @@
 #include "empire/trade_route.h"
 #include "empire/type.h"
 #include "game/animation.h"
+#include "game/file_io.h"
 #include "game/save_version.h"
 #include "scenario/data.h"
 #include "scenario/empire.h"
@@ -287,7 +288,7 @@ void empire_object_save(buffer *buf)
 {
     char *buf_data;
     if (scenario.empire.id != SCENARIO_CUSTOM_EMPIRE) {
-        buf_data = malloc(sizeof(int32_t));
+        buf_data = calloc(1, sizeof(int32_t));
         buffer_init(buf, buf_data, sizeof(int32_t));
         buffer_write_i32(buf, 0);
         return;
@@ -307,7 +308,7 @@ void empire_object_save(buffer *buf)
             // add space for two bytes which are always written even though it's not in_use
         }
     }
-    buf_data = malloc(total_size + sizeof(uint32_t));
+    buf_data = calloc(1, total_size + sizeof(uint32_t));
     buffer_init(buf, buf_data, total_size + sizeof(uint32_t));
     buffer_write_i32(buf, objects.size);
 
@@ -319,7 +320,8 @@ void empire_object_save(buffer *buf)
             continue;
         }
 
-        buffer_write_u8(buf, obj->animation_index);
+        // The frame of an animated object is advanced by drawing the empire map, so it differs between players
+        buffer_write_u8(buf, game_file_io_is_comparing() ? 0 : obj->animation_index);
         buffer_write_i16(buf, obj->x);
         buffer_write_i16(buf, obj->y);
         buffer_write_i16(buf, obj->width);
@@ -1204,6 +1206,6 @@ empire_city_icon_type empire_object_get_random_icon_for_empire_object(full_empir
         array_size = sizeof(alloc_roman_town) / sizeof(empire_city_icon_type);
         random_array = alloc_roman_town;
     }
-    empire_city_icon_type random_icon = random_array[random_between_from_stdlib(0, array_size)];
+    empire_city_icon_type random_icon = random_array[random_between_sim(0, array_size)];
     return random_icon;
 }

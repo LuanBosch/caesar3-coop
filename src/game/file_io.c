@@ -6,6 +6,7 @@
 #include "building/list.h"
 #include "building/monument.h"
 #include "building/properties.h"
+#include "building/state.h"
 #include "building/storage.h"
 #include "city/culture.h"
 #include "city/data.h"
@@ -48,6 +49,7 @@
 #include "map/sprite.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
+#include "multiplayer/players.h"
 #include "scenario/allowed_building.h"
 #include "scenario/criteria.h"
 #include "scenario/custom_media.h"
@@ -68,6 +70,8 @@
 #include "sound/city.h"
 #include "widget/minimap.h"
 
+#include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -1023,7 +1027,8 @@ static void savegame_load_from_state(savegame_state *state, savegame_version_t v
         version > SAVE_GAME_LAST_STATIC_SCENARIO_ORIGINAL_DATA);
     map_bookmark_load_state(state->bookmarks);
 
-    buffer_skip(state->end_marker, 284);
+    // Co-op: the players of this city and their money live in the unused space at the end
+    multiplayer_players_load_state(state->end_marker);
     if (state) {
         buffer_skip(state->end_marker, 8);
     }
@@ -1160,7 +1165,7 @@ static void savegame_save_to_state(savegame_state *state)
     scenario_invasion_warning_save_state(state->last_invasion_id, state->invasion_warnings);
     map_bookmark_save_state(state->bookmarks);
 
-    buffer_skip(state->end_marker, 284);
+    multiplayer_players_save_state(state->end_marker);
 
     building_monument_delivery_save_state(state->deliveries);
     empire_object_save(state->custom_empire);
@@ -1304,10 +1309,14 @@ static int prepare_dynamic_piece_from_buffer(buffer *buf, file_piece *piece)
 {
     if (piece->dynamic) {
         int size = buffer_read_i32(buf);
-        if (!size) {
+        if (size <= 0) {
             return 0;
         }
         uint8_t *data = malloc(size);
+        if (!data) {
+            log_error("Unable to allocate memory for a part of the saved game", 0, size);
+            return 0;
+        }
         memset(data, 0, size);
         buffer_init(&piece->buf, data, size);
     }
@@ -1992,4 +2001,375 @@ int game_file_io_delete_saved_game(const char *filename)
         log_error("Unable to delete game", 0, 0);
     }
     return result;
+}
+
+// --- Multiplayer: saved game written to memory, so it can be sent to other players ---
+
+typedef struct {
+    uint8_t *data;
+    size_t size;
+    size_t capacity;
+    int failed;
+} memory_writer;
+
+static void memory_writer_write(memory_writer *writer, const void *bytes, size_t size)
+{
+    if (writer->failed) {
+        return;
+    }
+    if (writer->size + size > writer->capacity) {
+        size_t capacity = writer->capacity ? writer->capacity : 1024 * 1024;
+        while (capacity < writer->size + size) {
+            capacity *= 2;
+        }
+        uint8_t *data = realloc(writer->data, capacity);
+        if (!data) {
+            writer->failed = 1;
+            return;
+        }
+        writer->data = data;
+        writer->capacity = capacity;
+    }
+    memcpy(writer->data + writer->size, bytes, size);
+    writer->size += size;
+}
+
+static void memory_writer_write_int32(memory_writer *writer, int value)
+{
+    uint8_t data[4];
+    buffer buf;
+    buffer_init(&buf, data, 4);
+    buffer_write_i32(&buf, value);
+    memory_writer_write(writer, data, 4);
+}
+
+int game_file_io_write_saved_game_to_memory(uint8_t **data, size_t *size)
+{
+    resource_set_mapping(RESOURCE_CURRENT_VERSION);
+    init_savegame_data(SAVE_GAME_CURRENT_VERSION);
+    savegame_save_to_state(&savegame_data.state);
+
+    memory_writer writer = { 0 };
+    memory_block compress_buffer;
+    core_memory_block_init(&compress_buffer, COMPRESS_BUFFER_INITIAL_SIZE);
+    // Same layout as savegame_write_to_file
+    for (int i = 0; i < savegame_data.num_pieces; i++) {
+        file_piece *piece = &savegame_data.pieces[i];
+        if (piece->dynamic) {
+            memory_writer_write_int32(&writer, (int) piece->buf.size);
+            if (!piece->buf.size) {
+                continue;
+            }
+        }
+        if (piece->compressed) {
+            int output_size = 0;
+            if (core_memory_block_ensure_size(&compress_buffer, piece->buf.size) &&
+                zlib_helper_compress(piece->buf.data, (int) piece->buf.size, compress_buffer.memory,
+                    COMPRESS_BUFFER_INITIAL_SIZE, &output_size)) {
+                memory_writer_write_int32(&writer, output_size);
+                memory_writer_write(&writer, compress_buffer.memory, output_size);
+            } else {
+                memory_writer_write_int32(&writer, (int) UNCOMPRESSED);
+                memory_writer_write(&writer, piece->buf.data, piece->buf.size);
+            }
+        } else {
+            memory_writer_write(&writer, piece->buf.data, piece->buf.size);
+        }
+    }
+    core_memory_block_free(&compress_buffer);
+    clear_savegame_pieces();
+    if (writer.failed) {
+        free(writer.data);
+        return 0;
+    }
+    *data = writer.data;
+    *size = writer.size;
+    return 1;
+}
+
+// --- Multiplayer: per-piece checksums of the current game state ---
+
+#define SAVEGAME_PIECE_NAME(field) { #field, offsetof(savegame_state, field) }
+
+static const struct {
+    const char *name;
+    size_t offset;
+} SAVEGAME_PIECE_NAMES[] = {
+    SAVEGAME_PIECE_NAME(resource_version),
+    SAVEGAME_PIECE_NAME(scenario_campaign_mission),
+    SAVEGAME_PIECE_NAME(file_version),
+    SAVEGAME_PIECE_NAME(scenario_version),
+    SAVEGAME_PIECE_NAME(image_grid),
+    SAVEGAME_PIECE_NAME(edge_grid),
+    SAVEGAME_PIECE_NAME(building_grid),
+    SAVEGAME_PIECE_NAME(terrain_grid),
+    SAVEGAME_PIECE_NAME(aqueduct_grid),
+    SAVEGAME_PIECE_NAME(figure_grid),
+    SAVEGAME_PIECE_NAME(bitfields_grid),
+    SAVEGAME_PIECE_NAME(sprite_grid),
+    SAVEGAME_PIECE_NAME(random_grid),
+    SAVEGAME_PIECE_NAME(desirability_grid),
+    SAVEGAME_PIECE_NAME(elevation_grid),
+    SAVEGAME_PIECE_NAME(building_damage_grid),
+    SAVEGAME_PIECE_NAME(aqueduct_backup_grid),
+    SAVEGAME_PIECE_NAME(sprite_backup_grid),
+    SAVEGAME_PIECE_NAME(figures),
+    SAVEGAME_PIECE_NAME(route_figures),
+    SAVEGAME_PIECE_NAME(route_paths),
+    SAVEGAME_PIECE_NAME(formations),
+    SAVEGAME_PIECE_NAME(formation_totals),
+    SAVEGAME_PIECE_NAME(city_data),
+    SAVEGAME_PIECE_NAME(city_faction_unknown),
+    SAVEGAME_PIECE_NAME(player_name),
+    SAVEGAME_PIECE_NAME(city_faction),
+    SAVEGAME_PIECE_NAME(buildings),
+    SAVEGAME_PIECE_NAME(city_view_orientation),
+    SAVEGAME_PIECE_NAME(game_time),
+    SAVEGAME_PIECE_NAME(building_extra_highest_id_ever),
+    SAVEGAME_PIECE_NAME(random_iv),
+    SAVEGAME_PIECE_NAME(city_view_camera),
+    SAVEGAME_PIECE_NAME(building_count_culture1),
+    SAVEGAME_PIECE_NAME(city_graph_order),
+    SAVEGAME_PIECE_NAME(emperor_change_time),
+    SAVEGAME_PIECE_NAME(empire),
+    SAVEGAME_PIECE_NAME(empire_map),
+    SAVEGAME_PIECE_NAME(empire_cities),
+    SAVEGAME_PIECE_NAME(building_count_industry),
+    SAVEGAME_PIECE_NAME(trade_prices),
+    SAVEGAME_PIECE_NAME(figure_names),
+    SAVEGAME_PIECE_NAME(culture_coverage),
+    SAVEGAME_PIECE_NAME(scenario),
+    SAVEGAME_PIECE_NAME(scenario_events),
+    SAVEGAME_PIECE_NAME(scenario_conditions),
+    SAVEGAME_PIECE_NAME(scenario_actions),
+    SAVEGAME_PIECE_NAME(scenario_formulas),
+    SAVEGAME_PIECE_NAME(scenario_texts),
+    SAVEGAME_PIECE_NAME(custom_messages),
+    SAVEGAME_PIECE_NAME(custom_media),
+    SAVEGAME_PIECE_NAME(requests),
+    SAVEGAME_PIECE_NAME(invasions),
+    SAVEGAME_PIECE_NAME(demand_changes),
+    SAVEGAME_PIECE_NAME(price_changes),
+    SAVEGAME_PIECE_NAME(allowed_buildings),
+    SAVEGAME_PIECE_NAME(custom_variables),
+    SAVEGAME_PIECE_NAME(message_media_text_blob),
+    SAVEGAME_PIECE_NAME(message_media_metadata),
+    SAVEGAME_PIECE_NAME(max_game_year),
+    SAVEGAME_PIECE_NAME(earthquake),
+    SAVEGAME_PIECE_NAME(emperor_change_state),
+    SAVEGAME_PIECE_NAME(messages),
+    SAVEGAME_PIECE_NAME(message_extra),
+    SAVEGAME_PIECE_NAME(population_messages),
+    SAVEGAME_PIECE_NAME(message_counts),
+    SAVEGAME_PIECE_NAME(message_delays),
+    SAVEGAME_PIECE_NAME(building_list_burning_totals),
+    SAVEGAME_PIECE_NAME(figure_sequence),
+    SAVEGAME_PIECE_NAME(scenario_settings),
+    SAVEGAME_PIECE_NAME(invasion_warnings),
+    SAVEGAME_PIECE_NAME(scenario_is_custom),
+    SAVEGAME_PIECE_NAME(city_sounds),
+    SAVEGAME_PIECE_NAME(building_extra_highest_id),
+    SAVEGAME_PIECE_NAME(figure_traders),
+    SAVEGAME_PIECE_NAME(building_list_burning),
+    SAVEGAME_PIECE_NAME(building_list_small),
+    SAVEGAME_PIECE_NAME(building_list_large),
+    SAVEGAME_PIECE_NAME(tutorial_part1),
+    SAVEGAME_PIECE_NAME(building_count_military),
+    SAVEGAME_PIECE_NAME(enemy_army_totals),
+    SAVEGAME_PIECE_NAME(building_storages),
+    SAVEGAME_PIECE_NAME(building_count_culture2),
+    SAVEGAME_PIECE_NAME(building_count_support),
+    SAVEGAME_PIECE_NAME(tutorial_part2),
+    SAVEGAME_PIECE_NAME(gladiator_revolt),
+    SAVEGAME_PIECE_NAME(trade_route_limit),
+    SAVEGAME_PIECE_NAME(trade_route_traded),
+    SAVEGAME_PIECE_NAME(trade_routes),
+    SAVEGAME_PIECE_NAME(trade_history),
+    SAVEGAME_PIECE_NAME(building_barracks_tower_sentry),
+    SAVEGAME_PIECE_NAME(building_extra_sequence),
+    SAVEGAME_PIECE_NAME(routing_counters),
+    SAVEGAME_PIECE_NAME(building_count_culture3),
+    SAVEGAME_PIECE_NAME(enemy_armies),
+    SAVEGAME_PIECE_NAME(city_entry_exit_xy),
+    SAVEGAME_PIECE_NAME(last_invasion_id),
+    SAVEGAME_PIECE_NAME(building_extra_corrupt_houses),
+    SAVEGAME_PIECE_NAME(scenario_name),
+    SAVEGAME_PIECE_NAME(bookmarks),
+    SAVEGAME_PIECE_NAME(tutorial_part3),
+    SAVEGAME_PIECE_NAME(city_entry_exit_grid_offset),
+    SAVEGAME_PIECE_NAME(campaign_name),
+    SAVEGAME_PIECE_NAME(end_marker),
+    SAVEGAME_PIECE_NAME(deliveries),
+    SAVEGAME_PIECE_NAME(custom_empire),
+    SAVEGAME_PIECE_NAME(visited_buildings),
+    SAVEGAME_PIECE_NAME(model_data),
+    SAVEGAME_PIECE_NAME(rubble_grid),
+    SAVEGAME_PIECE_NAME(production_rates),
+    SAVEGAME_PIECE_NAME(monument_stages),
+    SAVEGAME_PIECE_NAME(finance_ledger),
+};
+
+#undef SAVEGAME_PIECE_NAME
+
+static const char *get_savegame_piece_name(const buffer *buf)
+{
+    for (size_t i = 0; i < sizeof(SAVEGAME_PIECE_NAMES) / sizeof(SAVEGAME_PIECE_NAMES[0]); i++) {
+        buffer **field = (buffer **) ((char *) &savegame_data.state + SAVEGAME_PIECE_NAMES[i].offset);
+        if (*field == buf) {
+            return SAVEGAME_PIECE_NAMES[i].name;
+        }
+    }
+    return "unknown";
+}
+
+static uint32_t fnv1a_checksum(const uint8_t *bytes, size_t size)
+{
+    uint32_t hash = 2166136261u;
+    for (size_t i = 0; i < size; i++) {
+        hash ^= bytes[i];
+        hash *= 16777619u;
+    }
+    return hash;
+}
+
+static int comparing;
+
+int game_file_io_is_comparing(void)
+{
+    return comparing;
+}
+
+void game_file_io_set_comparing(int enabled)
+{
+    comparing = enabled;
+}
+
+int game_file_io_compute_checksums(game_file_piece_checksum *checksums, int max_checksums)
+{
+    resource_set_mapping(RESOURCE_CURRENT_VERSION);
+    // Pieces that do not exist in the current version keep stale pointers: clear them so names resolve correctly
+    memset(&savegame_data.state, 0, sizeof(savegame_state));
+    init_savegame_data(SAVE_GAME_CURRENT_VERSION);
+    comparing = 1;
+    savegame_save_to_state(&savegame_data.state);
+    comparing = 0;
+
+    int count = 0;
+    for (int i = 0; i < savegame_data.num_pieces && count < max_checksums; i++) {
+        const file_piece *piece = &savegame_data.pieces[i];
+        checksums[count].name = get_savegame_piece_name(&piece->buf);
+        checksums[count].size = (int) piece->buf.size;
+        checksums[count].checksum = piece->buf.data ? fnv1a_checksum(piece->buf.data, piece->buf.size) : 0;
+        count++;
+    }
+    clear_savegame_pieces();
+    return count;
+}
+
+// Test: a copy of every piece of the city, so that a later call can say which bytes changed since
+#define MAX_REMEMBERED_PIECES 200
+static struct {
+    uint8_t *data;
+    size_t size;
+    size_t capacity;
+} remembered[MAX_REMEMBERED_PIECES];
+static int num_remembered;
+
+void game_file_io_remember_pieces(void)
+{
+    resource_set_mapping(RESOURCE_CURRENT_VERSION);
+    memset(&savegame_data.state, 0, sizeof(savegame_state));
+    init_savegame_data(SAVE_GAME_CURRENT_VERSION);
+    comparing = 1;
+    savegame_save_to_state(&savegame_data.state);
+    comparing = 0;
+    num_remembered = 0;
+    for (int i = 0; i < savegame_data.num_pieces && i < MAX_REMEMBERED_PIECES; i++) {
+        const file_piece *piece = &savegame_data.pieces[i];
+        size_t size = piece->buf.data ? piece->buf.size : 0;
+        if (size > remembered[i].capacity) {
+            uint8_t *bytes = realloc(remembered[i].data, size);
+            if (!bytes) {
+                size = 0;
+            } else {
+                remembered[i].data = bytes;
+                remembered[i].capacity = size;
+            }
+        }
+        if (size) {
+            memcpy(remembered[i].data, piece->buf.data, size);
+        }
+        remembered[i].size = size;
+        num_remembered = i + 1;
+    }
+    clear_savegame_pieces();
+}
+
+int game_file_io_describe_changed_pieces(char *text, int text_size, int (*skip_piece)(const char *name))
+{
+    resource_set_mapping(RESOURCE_CURRENT_VERSION);
+    memset(&savegame_data.state, 0, sizeof(savegame_state));
+    init_savegame_data(SAVE_GAME_CURRENT_VERSION);
+    comparing = 1;
+    savegame_save_to_state(&savegame_data.state);
+    comparing = 0;
+    int length = 0;
+    int changed_pieces = 0;
+    text[0] = 0;
+    for (int i = 0; i < savegame_data.num_pieces && i < num_remembered; i++) {
+        const file_piece *piece = &savegame_data.pieces[i];
+        const char *name = get_savegame_piece_name(&piece->buf);
+        size_t size = piece->buf.data ? piece->buf.size : 0;
+        if ((skip_piece && skip_piece(name)) || (size == remembered[i].size &&
+            (!size || memcmp(piece->buf.data, remembered[i].data, size) == 0))) {
+            continue;
+        }
+        changed_pieces++;
+        if (length < text_size - 60) {
+            length += snprintf(text + length, text_size - length, " [%s size %d to %d:", name,
+                (int) remembered[i].size, (int) size);
+        }
+        int shown = 0;
+        for (size_t b = 0; b < size && b < remembered[i].size && shown < 10 && length < text_size - 40; b++) {
+            if (piece->buf.data[b] != remembered[i].data[b]) {
+                length += snprintf(text + length, text_size - length, " %d:%02x/%02x", (int) b,
+                    remembered[i].data[b], piece->buf.data[b]);
+                shown++;
+            }
+        }
+        if (length < text_size - 2) {
+            length += snprintf(text + length, text_size - length, "]");
+        }
+    }
+    clear_savegame_pieces();
+    return changed_pieces;
+}
+
+int game_file_io_dump_pieces(const char *directory, const char *prefix)
+{
+    resource_set_mapping(RESOURCE_CURRENT_VERSION);
+    memset(&savegame_data.state, 0, sizeof(savegame_state));
+    init_savegame_data(SAVE_GAME_CURRENT_VERSION);
+    comparing = 1;
+    savegame_save_to_state(&savegame_data.state);
+    comparing = 0;
+
+    int written = 0;
+    for (int i = 0; i < savegame_data.num_pieces; i++) {
+        const file_piece *piece = &savegame_data.pieces[i];
+        if (!piece->buf.data || !piece->buf.size) {
+            continue;
+        }
+        char path[FILE_NAME_MAX];
+        snprintf(path, FILE_NAME_MAX, "%s/%s%02d_%s.bin", directory, prefix ? prefix : "", i,
+            get_savegame_piece_name(&piece->buf));
+        FILE *fp = fopen(path, "wb");
+        if (fp) {
+            fwrite(piece->buf.data, 1, piece->buf.size, fp);
+            fclose(fp);
+            written++;
+        }
+    }
+    clear_savegame_pieces();
+    return written;
 }

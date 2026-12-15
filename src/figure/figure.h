@@ -170,4 +170,9 @@ void figure_save_state(buffer *list, buffer *seq);
 
 void figure_load_state(buffer *list, buffer *seq, int version);
 
+/**
+ * Saves one figure the way a saved game holds it. Multiplayer: used to compare figures between players.
+ */
+void figure_save_one(buffer *buf, const figure *f);
+
 #endif // FIGURE_FIGURE_H

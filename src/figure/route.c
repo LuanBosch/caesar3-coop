@@ -5,6 +5,7 @@
 #include "game/save_version.h"
 #include "map/routing.h"
 #include "map/routing_path.h"
+#include "game/file_io.h"
 
 #define ARRAY_SIZE_STEP 600
 #define MAX_ORIGINAL_PATH_LENGTH 500
@@ -208,23 +209,40 @@ void figure_route_advance_tile(int path_id)
 
 void figure_route_save_state(buffer *figures, buffer *buf_paths)
 {
-    unsigned int size = paths.size * sizeof(uint32_t);
-    uint8_t *buf_data = malloc(size);
+    figure_path_data *path;
+    unsigned int count = paths.size;
+    if (game_file_io_is_comparing()) {
+        // Free routes at the end of the list say nothing about the city: how many there are depends on
+        // when the list was last tidied, which a walker-range preview on one player's screen also does
+        count = 0;
+        array_foreach(paths, path) {
+            if (path->figure_id) {
+                count = array_index + 1;
+            }
+        }
+    }
+    unsigned int size = count * sizeof(uint32_t);
+    uint8_t *buf_data = calloc(1, size);
     buffer_init(figures, buf_data, size);
 
     unsigned int paths_memory_size = 0;
 
-    figure_path_data *path;
     array_foreach(paths, path) {
+        if (array_index >= count) {
+            break;
+        }
         paths_memory_size += sizeof(uint32_t) + path->total_directions * sizeof(uint8_t);
     }
 
     size = sizeof(uint32_t) + paths_memory_size;
-    buf_data = malloc(size);
+    buf_data = calloc(1, size);
     buffer_init(buf_paths, buf_data, size);
-    buffer_write_u32(buf_paths, paths.size);
+    buffer_write_u32(buf_paths, count);
 
     array_foreach(paths, path) {
+        if (array_index >= count) {
+            break;
+        }
         buffer_write_u32(figures, path->figure_id);
         buffer_write_u32(buf_paths, path->total_directions);
         if (path->total_directions) {

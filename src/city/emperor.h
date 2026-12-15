@@ -67,4 +67,10 @@ void city_emperor_force_attack(int size);
 
 void city_emperor_decrement_personal_savings(int amount);
 
+/**
+ * Puts back what this file keeps between ticks without saving it. Called when a city is loaded, so that
+ * every computer in a co-op game continues from the same values.
+ */
+void city_emperor_reset_unsaved_state(void);
+
 #endif // CITY_EMPEROR_H

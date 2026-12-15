@@ -27,6 +27,7 @@
 #include "graphics/text.h"
 #include "graphics/video.h"
 #include "graphics/window.h"
+#include "multiplayer/session.h"
 #include "platform/file_manager.h"
 #include "platform/prefs.h"
 #include "platform/user_path.h"
@@ -227,6 +228,12 @@ int game_reload_language(void)
 void game_run(void)
 {
     game_animation_update();
+    multiplayer_session_show_pending_notice();
+    if (multiplayer_session_is_active()) {
+        // In a co-op game the session decides when the simulation runs
+        multiplayer_session_update();
+        return;
+    }
     int num_ticks = game_speed_get_elapsed_ticks();
     for (int i = 0; i < num_ticks; i++) {
         game_tick_run();
@@ -257,6 +264,7 @@ void game_display_fps(int fps)
 
 void game_exit(void)
 {
+    multiplayer_session_stop();
     video_shutdown();
     settings_save();
     config_save();

@@ -28,6 +28,7 @@
 #include "map/routing_terrain.h"
 #include "map/sprite.h"
 #include "map/terrain.h"
+#include "multiplayer/session.h"
 #include "scenario/earthquake.h"
 
 #include <string.h>
@@ -54,7 +55,8 @@ static struct {
 
 int game_can_undo(void)
 {
-    return data.ready && data.available;
+    // Co-op: every computer would have to undo the same thing at the same moment. Not supported yet.
+    return data.ready && data.available && !multiplayer_session_is_active();
 }
 
 void game_undo_disable(void)

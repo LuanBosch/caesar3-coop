@@ -26,6 +26,11 @@ int window_building_handle_mouse_primary_product_producer(const mouse *m, buildi
 
 void window_building_draw_mess_hall(building_info_context *c);
 
+/**
+ * Number of different resources a granary or warehouse holds right now, counted without changing the city
+ */
+int window_building_storage_count_stored_resource_types(int building_id);
+
 void window_building_draw_storage(building_info_context *c);
 void window_building_draw_storage_foreground(building_info_context *c);
 void window_building_draw_storage_orders(building_info_context *c);

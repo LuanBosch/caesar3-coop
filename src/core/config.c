@@ -152,7 +152,9 @@ static const char *ini_keys[] = {
 };
 
 static const char *ini_string_keys[] = {
-    "ui_language_dir",
+    [CONFIG_STRING_UI_LANGUAGE_DIR] = "ui_language_dir",
+    [CONFIG_STRING_MP_PLAYER_NAME] = "mp_player_name",
+    [CONFIG_STRING_MP_HOST_ADDRESS] = "mp_host_address",
 };
 
 static int values[CONFIG_MAX_ENTRIES];
@@ -232,9 +234,27 @@ static int default_values[CONFIG_MAX_ENTRIES] = {
 
 static const char default_string_values[CONFIG_STRING_MAX_ENTRIES][CONFIG_STRING_VALUE_MAX] = { 0 };
 
+// Multiplayer: values the host imposes for the duration of a session.
+// They are kept apart from the player's own values so they are never written to the config file.
+static int override_values[CONFIG_MAX_ENTRIES];
+static unsigned char has_override[CONFIG_MAX_ENTRIES];
+
 int config_get(config_key key)
 {
-    return values[key];
+    return has_override[key] ? override_values[key] : values[key];
+}
+
+void config_set_override(config_key key, int value)
+{
+    override_values[key] = value;
+    has_override[key] = 1;
+}
+
+void config_clear_overrides(void)
+{
+    for (int i = 0; i < CONFIG_MAX_ENTRIES; i++) {
+        has_override[i] = 0;
+    }
 }
 
 void config_set(config_key key, int value)
@@ -271,8 +291,9 @@ static void set_defaults(void)
     for (int i = 0; i < CONFIG_MAX_ENTRIES; ++i) {
         values[i] = default_values[i];
     }
-    snprintf(string_values[CONFIG_STRING_UI_LANGUAGE_DIR], CONFIG_STRING_VALUE_MAX, "%s",
-        default_string_values[CONFIG_STRING_UI_LANGUAGE_DIR]);
+    for (int i = 0; i < CONFIG_STRING_MAX_ENTRIES; ++i) {
+        snprintf(string_values[i], CONFIG_STRING_VALUE_MAX, "%s", default_string_values[i]);
+    }
 }
 
 void config_load(void)

@@ -57,10 +57,25 @@ void setting_toggle_warnings(void);
 int setting_monthly_autosave(void);
 void setting_toggle_monthly_autosave(void);
 
+/**
+ * Multiplayer: use the host's difficulty and gods setting until setting_clear_session_override is called.
+ * The player's own settings are kept and are what gets saved.
+ */
+void setting_set_session_override(int difficulty, int gods_enabled);
+void setting_clear_session_override(void);
+
+/**
+ * The player's own stored difficulty and gods setting, whatever a co-op host has set for the session.
+ * The options window shows and changes these: setting_increase_difficulty and the other setters
+ * only ever touch the player's own values.
+ */
+int setting_own_gods_enabled(void);
+
 int setting_gods_enabled(void);
 void setting_toggle_gods_enabled(void);
 
 set_difficulty setting_difficulty(void);
+set_difficulty setting_own_difficulty(void);
 void setting_increase_difficulty(void);
 void setting_decrease_difficulty(void);
 

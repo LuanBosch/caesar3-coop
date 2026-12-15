@@ -4,6 +4,7 @@
 #include "building/connectable.h"
 #include "core/config.h"
 #include "core/time.h"
+#include "game/time.h"
 #include "map/building.h"
 #include "map/figure.h"
 #include "map/grid.h"
@@ -66,7 +67,7 @@ static struct {
 
 static void reset_fighting_status(void)
 {
-    time_millis current_time = time_get_millis();
+    time_millis current_time = game_time_tick_id(); // not the clock: must match on every computer
     if (current_time != fighting_data.last_check) {
         map_grid_clear_u8(fighting_data.status.items);
         fighting_data.last_check = current_time;
@@ -744,4 +745,10 @@ void map_routing_load_state(buffer *buf)
     stats.enemy_routes_calculated = buffer_read_i32(buf);
     stats.total_routes_calculated = buffer_read_i32(buf);
     buffer_skip(buf, 4); // unused counter
+}
+
+void map_routing_reset_fighting_status(void)
+{
+    map_grid_clear_u8(fighting_data.status.items);
+    fighting_data.last_check = 0;
 }

@@ -1,0 +1,87 @@
+name: Co-op Mac build
+
+# Builds the Mac app of the co-op version (Intel and Apple Silicon in one app) and keeps the disk image
+# as an artifact of the run. The recipe is the Mac job of Augustus itself, without its upload steps.
+on:
+  push:
+    branches: [coop]
+    paths-ignore:
+      - '**.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    name: macOS app
+    runs-on: macos-latest
+    timeout-minutes: 45
+    env:
+      SDL_VERSION: 2.32.10
+      SDL_MIXER_VERSION: 2.8.1
+      BUILD_TARGET: mac
+      DEPLOY: mac
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          submodules: recursive
+      - name: Network test of the co-op code on this Mac (Apple Silicon)
+        run: |
+          sw_vers
+          uname -m
+          cc -std=c99 -Wall -Wextra -Isrc .ci_scripts/coop_socket_test.c src/multiplayer/socket.c -o socket_test
+          ./socket_test 28377
+      - name: Network test of the co-op code as an Intel program
+        continue-on-error: true
+        run: |
+          cc -arch x86_64 -std=c99 -Wall -Wextra -Isrc .ci_scripts/coop_socket_test.c src/multiplayer/socket.c -o socket_test_intel
+          ./socket_test_intel 28378
+      - name: Cache dependencies
+        uses: actions/cache@v6
+        with:
+          path: deps
+          key: macos-${{ env.SDL_VERSION }}-${{ env.SDL_MIXER_VERSION }}
+      - name: Setup NASM
+        uses: ilammy/setup-nasm@v1
+      - name: Set up environment
+        run: |
+          ./.ci_scripts/setup_environment.sh
+          ./.ci_scripts/install_dependencies.sh
+      - name: Build
+        run: |
+          ./.ci_scripts/pack_assets.sh
+          ./.ci_scripts/run_cmake.sh
+          ./.ci_scripts/run_build.sh 2>&1 | tee build-log.txt
+      - name: Warnings in the co-op code
+        run: |
+          grep -n -E "warning:|error:" build-log.txt | grep -E "multiplayer|coop" || echo "none"
+          echo "--- all warnings: $(grep -c "warning:" build-log.txt || true)"
+        continue-on-error: true
+      - name: Check the app
+        run: |
+          APP=build/augustus.app
+          BIN=$APP/Contents/MacOS/augustus
+          ls -la build/augustus.dmg
+          echo "--- processors the app runs on"
+          lipo -archs "$BIN"
+          echo "--- libraries the app loads"
+          otool -L "$BIN"
+          echo "--- contents"
+          ls "$APP/Contents" "$APP/Contents/Frameworks" "$APP/Contents/Resources" | head -60
+          echo "--- signature"
+          codesign -dv --verbose=2 "$BIN" 2>&1 || true
+          echo "--- co-op version name inside the app"
+          strings -a "$BIN" | grep "coop Dec" || echo "(not stored as one piece of text)"
+          echo "--- the program starts (prints its options and stops)"
+          perl -e 'alarm 30; exec @ARGV' "$BIN" --help || true
+          echo "--- the same as an Intel program"
+          perl -e 'alarm 30; exec @ARGV' arch -x86_64 "$BIN" --help || true
+      - name: Upload the disk image
+        uses: actions/upload-artifact@v7
+        with:
+          name: Caesar3-Coop-Mac
+          path: build/augustus.dmg
+          if-no-files-found: error

@@ -17,6 +17,7 @@
 #include "graphics/lang_text.h"
 #include "graphics/panel.h"
 #include "graphics/text.h"
+#include "multiplayer/call_buildings.h"
 #include "scenario/allowed_building.h"
 #include "sound/speech.h"
 #include "translation/translation.h"
@@ -27,7 +28,7 @@
 #include "window/race_bet.h"
 
 #define GOD_PANTHEON 5
-#define MODULE_COST 1000
+#define MODULE_COST MULTIPLAYER_CALL_GRAND_TEMPLE_MODULE_COST
 
 static void button_add_module_prompt(const generic_button *button);
 static void button_hold_games(const generic_button *button);
@@ -52,6 +53,8 @@ static struct {
     int building_id;
     int god_id;
     int module_choices[2];
+    int module_building_id;
+    int module_building_type;
 } data;
 
 static struct {
@@ -1315,13 +1318,12 @@ void window_building_draw_large_mausoleum(building_info_context *c)
 
 static void add_module(int selection)
 {
-    if (!selection) {
+    if (selection < 1 || selection > 2) {
         return;
     }
-    sound_speech_play_file("wavs/oracle.wav");
-    building *b = building_get(data.building_id);
-    city_finance_process_construction(MODULE_COST);
-    building_monument_add_module(b, data.module_choices[selection - 1]);
+    // The player pays and hears the oracle when the temple gets the module
+    multiplayer_call(MP_CALL_GRAND_TEMPLE_ADD_MODULE, 3, data.module_building_id, data.module_building_type,
+        data.module_choices[selection - 1]);
 }
 
 static void generate_module_image_id(int index)
@@ -1353,8 +1355,11 @@ static void button_add_module_prompt(const generic_button *button)
     }
 
     if (num_options) {
+        // The temple the choice is for: the city keeps running in a co-op game while the player chooses
+        data.module_building_id = data.building_id;
+        data.module_building_type = building_get(data.building_id)->type;
         window_option_popup_show(TR_SELECT_EPITHET_PROMPT_HEADER, TR_SELECT_EPITHET_PROMPT_TEXT,
-            options, num_options, add_module, 0, 1000, OPTION_MENU_LARGE_ROW);
+            options, num_options, add_module, 0, MODULE_COST, OPTION_MENU_LARGE_ROW);
     }
 }
 

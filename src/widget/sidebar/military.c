@@ -17,6 +17,7 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "map/grid.h"
+#include "multiplayer/call.h"
 #include "sound/speech.h"
 #include "widget/minimap.h"
 #include "widget/sidebar/city.h"
@@ -660,7 +661,7 @@ static void button_select_formation_layout(const generic_button *button)
     } else {
         layout_indexes = LAYOUT_BUTTON_INDEXES_AUXILIARY[swap_lines];
     }
-    formation_legion_change_layout(m, layout_indexes[index]);
+    multiplayer_call(MP_CALL_LEGION_SET_LAYOUT, 2, data.active_legion.formation_id, layout_indexes[index]);
     switch (index) {
         case 0: sound_speech_play_file("wavs/cohort1.wav"); break;
         case 1: sound_speech_play_file("wavs/cohort2.wav"); break;
@@ -680,14 +681,14 @@ static void button_deploy_or_recall_legion(const generic_button *button)
 {
     formation *m = formation_get(data.active_legion.formation_id);
     if (m->is_at_fort) {
-        formation_legion_return_to_position(m);
+        multiplayer_call(MP_CALL_LEGION_RETURN_TO_POSITION, 1, data.active_legion.formation_id);
     } else if (!m->in_distant_battle) {
-        formation_legion_return_home(m);
+        multiplayer_call(MP_CALL_LEGION_RETURN_HOME, 1, data.active_legion.formation_id);
     }
 }
 
 static void button_empire_service(const generic_button *button)
 {
-    formation_toggle_empire_service(data.active_legion.formation_id);
-    formation_calculate_figures();
+    const formation *m = formation_get(data.active_legion.formation_id);
+    multiplayer_call(MP_CALL_LEGION_SET_EMPIRE_SERVICE, 2, data.active_legion.formation_id, m->empire_service ? 0 : 1);
 }

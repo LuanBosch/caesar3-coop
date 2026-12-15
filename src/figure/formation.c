@@ -891,7 +891,7 @@ void formation_update_all(int second_time)
 void formations_save_state(buffer *buf, buffer *totals)
 {
     int buf_size = 4 + formations.size * CURRENT_BUFFER_SIZE_PER_FORMATION;
-    uint8_t *buf_data = malloc(buf_size);
+    uint8_t *buf_data = calloc(1, buf_size);
     memset(buf_data, 0, buf_size);
     buffer_init(buf, buf_data, buf_size);
     buffer_write_i32(buf, CURRENT_BUFFER_SIZE_PER_FORMATION);
@@ -985,7 +985,7 @@ void formations_load_state(buffer *buf, buffer *totals, int version)
     }
 
 
-    int formations_to_load = (int) buf_size / formation_buf_size;
+    int formations_to_load = formation_buf_size > 0 ? (int) buf_size / formation_buf_size : 0;
 
     if (!array_init(formations, FORMATION_ARRAY_SIZE_STEP, initialize_new_formation, formation_in_use) ||
         !array_expand(formations, formations_to_load)) {
@@ -1080,6 +1080,10 @@ void formations_load_state(buffer *buf, buffer *totals, int version)
         }
     }
 
+    if (!formations_to_load) {
+        // Damaged data. Formation 0 stands for "no formation" everywhere and has to exist.
+        array_next(formations);
+    }
     // Reduce number of available formations to improve performance
     formations.size = highest_id_in_use + 1;
 

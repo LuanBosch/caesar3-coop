@@ -10,6 +10,7 @@
 #include "graphics/panel.h"
 #include "graphics/text.h"
 #include "graphics/window.h"
+#include "multiplayer/session.h"
 #include "scenario/property.h"
 #include "sound/music.h"
 #include "window/city.h"
@@ -97,18 +98,28 @@ static void handle_input(const mouse *m, const hotkeys *h)
     generic_buttons_handle_mouse(mouse_in_dialog(m), 48, 128, victory_buttons, num_buttons, &focus_button_id);
 }
 
-static void button_accept(const generic_button *button)
+void window_victory_dialog_choose(int months)
 {
-    window_city_show();
-}
-
-static void button_continue_governing(const generic_button *button)
-{
-    int months = button->parameter1;
+    if (months <= 0) {
+        // Accept the promotion: the end of mission screens follow
+        window_city_show();
+        return;
+    }
     city_victory_continue_governing(months);
     window_city_show();
     city_victory_reset();
     sound_music_update(1);
+    multiplayer_session_on_continue_governing();
+}
+
+static void button_accept(const generic_button *button)
+{
+    window_victory_dialog_choose(0);
+}
+
+static void button_continue_governing(const generic_button *button)
+{
+    window_victory_dialog_choose(button->parameter1);
 }
 
 void window_victory_dialog_show(void)

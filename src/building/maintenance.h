@@ -8,4 +8,10 @@ int building_maintenance_get_closest_burning_ruin(int x, int y, int *distance);
 
 void building_maintenance_check_rome_access(void);
 
+/**
+ * Puts back what this file keeps between ticks without saving it. Called when a city is loaded, so that
+ * every computer in a co-op game continues from the same values.
+ */
+void building_maintenance_reset_unsaved_state(void);
+
 #endif // BUILDING_MAINTENANCE_H

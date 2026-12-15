@@ -93,3 +93,9 @@ void map_road_network_update(void)
         }
     }
 }
+
+const void *map_road_network_grid_for_comparison(int *size_in_bytes)
+{
+    *size_in_bytes = (int) sizeof(network.items);
+    return network.items;
+}

@@ -14,6 +14,7 @@
 #include "core/calc.h"
 #include "core/config.h"
 #include "core/image_group.h"
+#include "core/string.h"
 #include "figure/figure.h"
 #include "figure/formation_legion.h"
 #include "figure/roamer_preview.h"
@@ -38,6 +39,9 @@
 #include "map/property.h"
 #include "map/sprite.h"
 #include "map/terrain.h"
+#include "multiplayer/call_buildings.h"
+#include "multiplayer/players.h"
+#include "translation/translation.h"
 #include "window/advisors.h"
 #include "window/city.h"
 #include "window/message_dialog.h"
@@ -51,6 +55,8 @@
 #include "window/building/terrain.h"
 #include "window/building/highway_station.h"
 #include "window/building/utility.h"
+
+#include <string.h>
 
 enum {
     HEIGHT_0_22_BLOCKS = 0,
@@ -91,8 +97,38 @@ static generic_button generic_button_monument_construction[] = {
     {80, 3, 304, 24, button_monument_construction}
 };
 
+#define MAX_FIGURES_IN_LIST 7
+#define HEIGHT_BLOCKS_STORAGE 28
+
+// A building as it was when the window was opened
+typedef struct {
+    int id;
+    int type;
+    int state;
+    int created_sequence;
+} building_seen;
+
+// What the window was opened for. In a co-op game the city keeps running underneath the window,
+// so all of this can disappear or become something else while the player is looking at it.
+typedef struct {
+    int building_on_tile; // id of the building on the tile the player clicked
+    building_seen building;
+    building_seen rubble;
+    struct {
+        int id; // 0 if the window has nothing to do with a legion
+        int figure_type;
+        int fort_building_id;
+    } legion;
+    struct {
+        int type;
+        int created_sequence;
+    } figures[MAX_FIGURES_IN_LIST];
+} window_subject;
+
 static building_info_context context;
 static building_info_context previous_context; //allow layering contexts
+static window_subject subject;
+static window_subject previous_subject;
 static unsigned int focus_image_button_id;
 static unsigned int focus_mothball_image_button_id;
 static unsigned int focus_monument_construction_button_id;
@@ -295,7 +331,7 @@ static void adjust_height_for_storage_buildings(building_info_context *c)
     if (!b->storage_id) {
         return;
     }
-    int stored_types = building_storage_count_stored_resource_types(c->building_id);
+    int stored_types = window_building_storage_count_stored_resource_types(c->building_id);
     int y_offset_blocks = 0;
 
     if (!b->has_plague && c->has_road_access) {
@@ -336,6 +372,150 @@ static int center_in_city(int element_width_pixels)
     city_view_get_viewport(&x, &y, &width, &height);
     int margin = (width - element_width_pixels) / 2;
     return x + margin;
+}
+
+static int is_standing(int building_state)
+{
+    return building_state == BUILDING_STATE_IN_USE || building_state == BUILDING_STATE_CREATED ||
+        building_state == BUILDING_STATE_MOTHBALLED;
+}
+
+static void remember_building(building_seen *seen, int building_id)
+{
+    const building *b = building_get(building_id);
+    seen->id = building_id;
+    seen->type = b->type;
+    seen->state = b->state;
+    seen->created_sequence = b->created_sequence;
+}
+
+static int building_is_as_seen(const building_seen *seen)
+{
+    if (!seen->id) {
+        return 1; // there was none
+    }
+    if (seen->id >= building_count()) {
+        return 0;
+    }
+    const building *b = building_get(seen->id);
+    if (b->created_sequence != seen->created_sequence) {
+        return 0; // another building got its place in the list
+    }
+    if (is_standing(seen->state) ? !is_standing(b->state) : b->state != seen->state) {
+        return 0; // deleted, collapsed, or a ruin that was repaired or cleared away
+    }
+    // On fire it becomes a ruin, which is another building. A house that grows or shrinks stays the same house.
+    return (int) b->type == seen->type || (building_is_house(b->type) && building_is_house(seen->type));
+}
+
+// To be called when the window opens, after the context was filled in
+static void remember_subject(void)
+{
+    memset(&subject, 0, sizeof(subject));
+    subject.building_on_tile = map_building_at(context.grid_offset);
+    remember_building(&subject.building, context.building_id);
+    remember_building(&subject.rubble, context.rubble_building_id);
+    if ((context.type == BUILDING_INFO_LEGION ||
+        (context.type == BUILDING_INFO_BUILDING && building_is_fort(building_get(context.building_id)->type))) &&
+        context.formation_id > 0 && context.formation_id < formation_count()) {
+        const formation *m = formation_get(context.formation_id);
+        subject.legion.id = context.formation_id;
+        subject.legion.figure_type = m->figure_type;
+        subject.legion.fort_building_id = m->building_id;
+    }
+    for (int i = 0; i < context.figure.count && i < MAX_FIGURES_IN_LIST; i++) {
+        const figure *f = figure_get(context.figure.figure_ids[i]);
+        subject.figures[i].type = f->type;
+        subject.figures[i].created_sequence = f->created_sequence;
+    }
+}
+
+// Whether the window shows the walkers that stood on the tile when it was opened
+static int lists_walkers(void)
+{
+    if (context.figure.count <= 0) {
+        return 0;
+    }
+    if (context.type == BUILDING_INFO_TERRAIN) {
+        // The windows of aqueducts, ruins, walls and gardens do not
+        return context.terrain_type != TERRAIN_INFO_AQUEDUCT && context.terrain_type != TERRAIN_INFO_RUBBLE &&
+            context.terrain_type != TERRAIN_INFO_WALL && context.terrain_type != TERRAIN_INFO_GARDEN;
+    }
+    if (context.type == BUILDING_INFO_BUILDING) {
+        // Of the buildings only a house does, while nobody lives in it
+        const building *b = building_get(context.building_id);
+        return building_is_house(b->type) && b->house_population <= 0;
+    }
+    return 0;
+}
+
+static int walkers_are_as_seen(void)
+{
+    for (int i = 0; i < context.figure.count && i < MAX_FIGURES_IN_LIST; i++) {
+        int figure_id = context.figure.figure_ids[i];
+        if (figure_id <= 0 || figure_id >= (int) figure_count()) {
+            return 0;
+        }
+        const figure *f = figure_get(figure_id);
+        if (figure_is_dead(f) || (int) f->type != subject.figures[i].type ||
+            f->created_sequence != subject.figures[i].created_sequence) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+// Whether what the window was opened for is no longer there in the form it had.
+// When this is so, nothing of it may be read any more: the places in the lists may hold something else by now.
+static int subject_is_gone(void)
+{
+    if (map_building_at(context.grid_offset) != subject.building_on_tile ||
+        map_building_rubble_building_id(context.grid_offset) != subject.rubble.id) {
+        return 1; // something was built, deleted, destroyed or repaired on the tile
+    }
+    if (!building_is_as_seen(&subject.building) || !building_is_as_seen(&subject.rubble)) {
+        return 1;
+    }
+    if (subject.legion.id) {
+        if (subject.legion.id >= formation_count()) {
+            return 1;
+        }
+        const formation *m = formation_get(subject.legion.id);
+        if (!m->in_use || !m->is_legion || m->figure_type != subject.legion.figure_type ||
+            m->building_id != subject.legion.fort_building_id) {
+            return 1;
+        }
+    }
+    return lists_walkers() && !walkers_are_as_seen();
+}
+
+static void close_window(void)
+{
+    if (previous_context.building_id) {
+        // The orders of a granary or warehouse were shown on top of the window of a cart depot
+        original_overlay = previous_overlay;
+        window_building_info_reset_previous_context();
+    }
+    game_state_set_overlay(original_overlay);
+    window_city_show();
+}
+
+// The goods in a granary or warehouse come and go while its window is open, and so do the rows that list them
+static void update_height_of_storage_window(void)
+{
+    int height_blocks = context.height_blocks;
+    context.height_blocks = HEIGHT_BLOCKS_STORAGE;
+    adjust_height_for_storage_buildings(&context);
+    if (screen_height() <= 600) {
+        context.height_blocks = calc_bound(context.height_blocks, 0, 26);
+    }
+    if (context.height_blocks > height_blocks) {
+        // Keep the lower edge on the screen
+        int max_y_offset = screen_height() - MARGIN_POSITION - BLOCK_SIZE * context.height_blocks;
+        if (context.y_offset > max_y_offset) {
+            context.y_offset = max_y_offset < MIN_Y_POSITION ? MIN_Y_POSITION : max_y_offset;
+        }
+    }
 }
 
 static void init(int grid_offset)
@@ -441,13 +621,13 @@ static void init(int grid_offset)
             //TODO: this information should be derived from b->has_road_access.
             //context information should not differ from building properties
             case BUILDING_GRANARY:
-                context.has_road_access = map_has_road_access_granary(b->x, b->y, 0);
+                context.has_road_access = map_has_road_access_granary_for_display(b->x, b->y, 0);
                 break;
             case BUILDING_HIPPODROME:
                 context.has_road_access = map_has_road_access_hippodrome_rotation(b->x, b->y, 0, b->subtype.orientation);
                 break;
             case BUILDING_WAREHOUSE:
-                context.has_road_access = map_has_road_access_warehouse(b->x, b->y, 0);
+                context.has_road_access = map_has_road_access_warehouse_for_display(b->x, b->y, 0);
                 context.warehouse_space_text = building_warehouse_get_space_info(b);
                 break;
             case BUILDING_DEPOT:
@@ -568,19 +748,30 @@ static void init(int grid_offset)
     } else {
         context.y_offset = MIN_Y_POSITION;
     }
+    remember_subject();
 }
 
 static void draw_background(void)
 {
     window_city_draw_panels();
     window_city_draw();
+    if (subject_is_gone()) {
+        // Only the city: window_building_info_close_if_outdated() closes the window
+        return;
+    }
     context.risk_icons.active = 0;
     if (context.type == BUILDING_INFO_NONE) {
         window_building_draw_no_people(&context);
     } else if (context.type == BUILDING_INFO_TERRAIN) {
         window_building_draw_terrain(&context);
     } else if (context.type == BUILDING_INFO_BUILDING) {
-        building_type btype = building_get(context.building_id)->type;
+        const building *b = building_get(context.building_id);
+        building_type btype = b->type;
+        // Workers come and go while the window is open
+        context.worker_percentage = calc_percentage(b->num_workers, model_get_building(btype)->laborers);
+        if ((btype == BUILDING_GRANARY || btype == BUILDING_WAREHOUSE) && !context.show_special_orders) {
+            update_height_of_storage_window();
+        }
         if (building_is_house(btype)) {
             window_building_draw_house(&context);
         } else if (btype == BUILDING_WHEAT_FARM) {
@@ -864,8 +1055,51 @@ static void draw_background(void)
     }
 }
 
+// Co-op: whose building or legion this is, in the top right corner
+static void draw_owner(void)
+{
+    if (!multiplayer_players_enabled() || context.show_special_orders || context.depot_selection != 0) {
+        return;
+    }
+    int owner;
+    if (context.type == BUILDING_INFO_BUILDING) {
+        building *b = building_get(context.building_id);
+        if (!multiplayer_players_has_owner(b)) {
+            return;
+        }
+        owner = multiplayer_players_owner_of(b);
+    } else if (context.type == BUILDING_INFO_LEGION) {
+        owner = multiplayer_players_owner_of_legion(formation_get(context.formation_id));
+    } else {
+        return;
+    }
+    const multiplayer_player_info *player = multiplayer_players_get(owner);
+    if (!player->in_use) {
+        return;
+    }
+    uint8_t text[80];
+    const uint8_t *label = translation_for(TR_MULTIPLAYER_BUILDING_OWNER);
+    string_copy(label, text, 40);
+    int length = string_length(text);
+    text[length++] = ' ';
+    string_copy(string_from_ascii(player->name), &text[length], (int) sizeof(text) - length);
+    // A small sign that sits on top of the window, at its right end. The window itself has no room to spare.
+    int blocks = (text_get_width(text, FONT_NORMAL_WHITE) + 24 + BLOCK_SIZE - 1) / BLOCK_SIZE;
+    int x = context.x_offset + BLOCK_SIZE * (context.width_blocks - blocks) - 8;
+    int y = context.y_offset - 19;
+    if (y < 26) {
+        // No room between the window and the menu bar: under the window instead
+        y = context.y_offset + BLOCK_SIZE * context.height_blocks - 1;
+    }
+    label_draw(x, y, blocks, 1);
+    text_draw_centered(text, x, y + 4, BLOCK_SIZE * blocks, FONT_NORMAL_WHITE, 0);
+}
+
 static void draw_foreground(void)
 {
+    if (subject_is_gone()) {
+        return;
+    }
     building *b = building_get(context.building_id);
     // building-specific buttons
     init_context_buttons(&context);
@@ -983,6 +1217,7 @@ static void draw_foreground(void)
     if (!context.show_special_orders && context.depot_selection == 0) {
         window_building_draw_health(&context);
     }
+    draw_owner();
 
     // general buttons
     if (context.show_special_orders ||
@@ -1094,6 +1329,10 @@ static int handle_specific_building_info_mouse(const mouse *m)
 
 static void handle_input(const mouse *m, const hotkeys *h)
 {
+    if (subject_is_gone()) {
+        close_window();
+        return;
+    }
     int handled = 0;
     // general buttons
     if (context.terrain_type == TERRAIN_INFO_RUBBLE && context.rubble_building_id) {
@@ -1139,6 +1378,9 @@ static void handle_input(const mouse *m, const hotkeys *h)
 
 static void get_tooltip(tooltip_context *c)
 {
+    if (subject_is_gone()) {
+        return;
+    }
     int text_id = 0, group_id = 0, translation = 0;
     const uint8_t *precomposed_text = 0;
     building *b = building_get(context.building_id);
@@ -1254,18 +1496,21 @@ static void button_advisor(int advisor, int param2)
 
 static void button_mothball(int param1, int param2)
 {
-    building *b = building_get(context.building_id);
+    const building *b = building_get(context.building_id);
     int workers_needed = model_get_building(b->type)->laborers;
     if (workers_needed) {
-        building_mothball_toggle(b);
+        b = building_main(b);
+        multiplayer_call(MP_CALL_BUILDING_SET_MOTHBALLED, 3, (int) b->id, b->type,
+            b->state != BUILDING_STATE_MOTHBALLED);
         window_invalidate();
     }
 }
 
 static void button_monument_construction(const generic_button *button)
 {
-    building *b = building_get(context.building_id);
-    building_monument_toggle_construction_halted(b);
+    const building *b = building_get(context.building_id);
+    multiplayer_call(MP_CALL_MONUMENT_SET_HALTED, 3, context.building_id, b->type,
+        b->state != BUILDING_STATE_MOTHBALLED);
     window_invalidate();
 }
 
@@ -1305,6 +1550,7 @@ void window_building_info_show_storage_special_orders(void)
 void window_building_info_show_storage_special_orders_on_top(int building_id)
 {
     previous_context = context;
+    previous_subject = subject;
     previous_overlay = original_overlay;
     building *new_context_building = building_get(building_id);
     window_building_info_show(new_context_building->grid_offset);
@@ -1315,6 +1561,7 @@ void window_building_info_show_storage_special_orders_on_top(int building_id)
 void window_building_info_restore_previous_context(void)
 {
     context = previous_context;
+    subject = previous_subject;
     original_overlay = previous_overlay;
     window_building_info_reset_previous_context();
     window_invalidate();
@@ -1324,6 +1571,13 @@ void window_building_info_reset_previous_context(void)
 {
     previous_context = (building_info_context) { 0 };
     previous_overlay = OVERLAY_NONE;
+}
+
+void window_building_info_close_if_outdated(void)
+{
+    if (window_is(WINDOW_BUILDING_INFO) && subject_is_gone()) {
+        close_window();
+    }
 }
 
 void window_building_info_show_roadblock_orders(void)
@@ -1355,27 +1609,29 @@ void window_building_info_depot_select_resource(void)
 
 void window_building_info_depot_toggle_condition_type(void)
 {
-    building *b = building_get(context.building_id);
-    b->data.depot.current_order.condition.condition_type = (b->data.depot.current_order.condition.condition_type + 1) % 4;
+    const building *b = building_get(context.building_id);
+    int new_condition_type = (b->data.depot.current_order.condition.condition_type + 1) % 4;
+    multiplayer_call(MP_CALL_DEPOT_SET_CONDITION_TYPE, 3, context.building_id, b->type, new_condition_type);
     window_invalidate();
 }
 
 void window_building_info_depot_toggle_condition_threshold(void)
 {
-    building *b = building_get(context.building_id);
+    const building *b = building_get(context.building_id);
     int step = config_get(CONFIG_GP_STORAGE_INCREMENT_4) ? 4 : 8;
     int step_max = config_get(CONFIG_GP_STORAGE_INCREMENT_4) ? 36 : 40;
-    b->data.depot.current_order.condition.threshold = (b->data.depot.current_order.condition.threshold + step) % step_max;
+    int new_threshold = (b->data.depot.current_order.condition.threshold + step) % step_max;
+    multiplayer_call(MP_CALL_DEPOT_SET_CONDITION_THRESHOLD, 3, context.building_id, b->type, new_threshold);
     window_invalidate();
 }
 
 void window_building_info_depot_toggle_condition_threshold_reverse(void)
 {
-    building *b = building_get(context.building_id);
+    const building *b = building_get(context.building_id);
     int step = config_get(CONFIG_GP_STORAGE_INCREMENT_4) ? 4 : 8;
     int new_threshold = (b->data.depot.current_order.condition.threshold - step);
     new_threshold = new_threshold < 0 ? 32 : new_threshold;
-    b->data.depot.current_order.condition.threshold = new_threshold;
+    multiplayer_call(MP_CALL_DEPOT_SET_CONDITION_THRESHOLD, 3, context.building_id, b->type, new_threshold);
     window_invalidate();
 }
 

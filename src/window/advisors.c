@@ -40,6 +40,7 @@
 #include "window/advisor/religion.h"
 #include "window/advisor/trade.h"
 #include "window/advisor/housing.h"
+#include "multiplayer/session.h"
 
 static void button_change_advisor(const generic_button *button);
 static void button_help(int param1, int param2);
@@ -141,7 +142,7 @@ void window_advisors_set_advisor(advisor_type advisor)
     set_advisor_window();
 }
 
-static void init(void)
+void window_advisors_refresh_figures(void)
 {
     city_labor_allocate_workers();
 
@@ -160,6 +161,15 @@ static void init(void)
     formation_calculate_figures();
 
     city_ratings_update_explanations();
+}
+
+static void init(void)
+{
+    // These sums change the city a little (who works where, what the ratings say). In a co-op game they are
+    // therefore not done when one player opens the advisors, but once a game day on every computer at once.
+    if (!multiplayer_session_is_active()) {
+        window_advisors_refresh_figures();
+    }
 
     set_advisor_window();
 }

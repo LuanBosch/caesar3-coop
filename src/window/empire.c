@@ -38,6 +38,7 @@
 #include "input/input.h"
 #include "input/scroll.h"
 #include "input/cursor.h"
+#include "multiplayer/call_advisors.h"
 #include "scenario/empire.h"
 #include "scenario/invasion.h"
 #include "widget/date_picker.h"
@@ -3198,10 +3199,9 @@ static void button_show_resource_window(int resource_button_index)
 static void confirmed_open_trade_by_route(int accepted, int checked)
 {
     if (accepted) {
-        int city_id = empire_city_get_for_trade_route(data.selected_trade_route);
-        empire_city_open_trade(city_id, 1);
-        building_menu_update();
-        window_trade_opened_show(city_id);
+        // The route is opened and paid for where the action is carried out,
+        // which also shows the player who opened it the news
+        multiplayer_call(MP_CALL_OPEN_TRADE_ROUTE, 1, data.selected_trade_route);
     }
 }
 

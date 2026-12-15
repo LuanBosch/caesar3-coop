@@ -353,8 +353,13 @@ static void button_close(int param1, int param2)
 static void button_message(const generic_button *button)
 {
     int index = button->parameter1;
-    int id = data.filtered_message_list[city_message_set_current(scrollbar.scroll_position + index)];
-    if (id < city_message_count()) {
+    int position = city_message_set_current(scrollbar.scroll_position + index);
+    // A click on an empty row below the last message
+    if (!data.filtered_message_list || position < 0 || position >= data.message_count) {
+        return;
+    }
+    int id = data.filtered_message_list[position];
+    if (id >= 0 && id < city_message_count()) {
         const city_message *msg = city_message_get(id);
         city_message_mark_read(id);
         if (msg->message_type != MESSAGE_CUSTOM_MESSAGE) {
@@ -373,7 +378,7 @@ static void button_delete(const generic_button *button)
 {
     int id_to_delete = button->parameter1;
     int id = city_message_set_current(scrollbar.scroll_position + id_to_delete);
-    if (id < data.message_count) {
+    if (data.filtered_message_list && id >= 0 && id < data.message_count) {
         city_message_delete(data.filtered_message_list[id]);
         select_messages();
         window_invalidate();

@@ -20,6 +20,7 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "input/mouse.h"
+#include "multiplayer/call_buildings.h"
 #include "scenario/allowed_building.h"
 #include "scenario/property.h"
 #include "translation/translation.h"
@@ -37,6 +38,8 @@ static generic_button mint_conversion_buttons[] = {
 static struct {
     int city_mint_id;
     unsigned int focus_button_id;
+    int conversion_mint_id;
+    int conversion_output;
 } data;
 
 static void draw_farm(building_info_context *c, int help_id, const char *sound_file, int group_id, int resource)
@@ -556,22 +559,16 @@ static void city_mint_conversion_changed(int accepted, int checked)
     if (!accepted) {
         return;
     }
-    building *city_mint = building_get(data.city_mint_id);
-    if (city_mint->output_resource_id == RESOURCE_DENARII) {
-        city_mint->output_resource_id = RESOURCE_GOLD;
-    } else {
-        city_mint->output_resource_id = RESOURCE_DENARII;
-    }
-    city_mint->data.industry.progress = 0;
-    city_mint->data.industry.age_months = 0;
-    city_mint->data.industry.average_production_per_month = 0;
-    city_mint->data.industry.production_current_month = 0;
+    multiplayer_call(MP_CALL_MINT_SET_OUTPUT, 3, data.conversion_mint_id, BUILDING_CITY_MINT, data.conversion_output);
 }
 
 static void set_city_mint_conversion(const generic_button *button)
 {
     resource_type resource = button->parameter1;
     if (building_get(data.city_mint_id)->output_resource_id != resource) {
+        // The mint and what it should make: the city keeps running in a co-op game while the player confirms
+        data.conversion_mint_id = data.city_mint_id;
+        data.conversion_output = resource;
         window_popup_dialog_show_confirmation(translation_for(TR_BUILDING_CITY_MINT_CHANGE_PRODUCTION),
             translation_for(TR_BUILDING_CITY_MINT_PROGRESS_WILL_BE_LOST), 0, city_mint_conversion_changed);
     }

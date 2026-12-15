@@ -1,5 +1,6 @@
 #include "donate_to_city.h"
 
+#include "city/data_private.h"
 #include "city/emperor.h"
 #include "core/calc.h"
 #include "game/resource.h"
@@ -13,6 +14,7 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "input/input.h"
+#include "multiplayer/call_advisors.h"
 #include "window/advisors.h"
 
 static void button_increase_amount(const generic_button *button);
@@ -38,10 +40,21 @@ static arrow_button arrow_buttons[] = {
 static struct {
     unsigned int focus_button_id;
     unsigned int focus_arrow_button_id;
+    int amount; // what the player has set in this window: nothing changes in the city until it is given
 } data;
+
+static void set_amount(int amount)
+{
+    // Savings that are staked on a race cannot be given away
+    int available = city_emperor_personal_savings() - city_data.games.bet_amount;
+    data.amount = calc_bound(amount, 0, available > 0 ? available : 0);
+}
 
 static void draw_background(void)
 {
+    // In a co-op game the savings, which all players share, may shrink while this window is open
+    set_amount(data.amount);
+
     window_advisors_draw_dialog_background();
 
     graphics_in_dialog();
@@ -67,7 +80,7 @@ static void draw_background(void)
     arrow_buttons[0].x_offset = button_start;
     arrow_buttons[1].x_offset = arrow_buttons[0].x_offset + arrow_buttons[0].size;
 
-    text_draw_number(city_emperor_donate_amount(), '@', " ", button_start + 76, 248, FONT_NORMAL_WHITE, 0);
+    text_draw_number(data.amount, '@', " ", button_start + 76, 248, FONT_NORMAL_WHITE, 0);
 
     lang_text_draw_centered(13, 4, 336, 288, 160, FONT_NORMAL_BLACK);
     lang_text_draw_centered(52, 18, 144, 288, 160, FONT_NORMAL_BLACK);
@@ -121,15 +134,19 @@ static void button_increase_amount(const generic_button *button)
         default: return;
     }
     if (amount_id == 0) {
-        city_emperor_set_donation_amount(amount);
+        set_amount(0);
+    } else {
+        set_amount(data.amount + amount);
     }
-    city_emperor_change_donation_amount(amount);
     window_invalidate();
 }
 
 static void button_donate(const generic_button *button)
 {
-    city_emperor_donate_savings_to_city();
+    set_amount(data.amount);
+    if (data.amount > 0) {
+        multiplayer_call(MP_CALL_DONATE_TO_CITY, 2, data.amount, city_emperor_personal_savings());
+    }
     window_advisors_show();
 }
 
@@ -140,7 +157,7 @@ static void button_cancel(const generic_button *button)
 
 static void arrow_button_amount(int is_down, int param2)
 {
-    city_emperor_change_donation_amount(is_down ? -10 : 10);
+    set_amount(data.amount + (is_down ? -10 : 10));
     window_invalidate();
 }
 
@@ -170,6 +187,7 @@ void window_donate_to_city_show(void)
         handle_input,
         get_tooltip
     };
-    city_emperor_init_donation_amount();
+    // Starts at the amount that was given last
+    set_amount(city_emperor_donate_amount());
     window_show(&window);
 }

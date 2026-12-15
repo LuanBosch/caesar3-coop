@@ -15,6 +15,7 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "input/input.h"
+#include "multiplayer/call_advisors.h"
 #include "translation/translation.h"
 #include "window/advisor/trade.h"
 #include "window/message_dialog.h"
@@ -54,11 +55,26 @@ static struct {
     resource_type resource;
     unsigned int focus_button_id;
     unsigned int focus_image_button_id;
+    multiplayer_call_pending pending_import_over;
+    multiplayer_call_pending pending_export_over;
 } data;
 
 static void init(resource_type resource)
 {
     data.resource = resource;
+    data.pending_import_over.is_waiting = 0;
+    data.pending_export_over.is_waiting = 0;
+}
+
+// In a co-op game a new amount takes a moment to arrive: until then the amount the player asked for is shown
+static int shown_import_over(void)
+{
+    return multiplayer_call_pending_value(&data.pending_import_over, city_resource_import_over(data.resource));
+}
+
+static int shown_export_over(void)
+{
+    return multiplayer_call_pending_value(&data.pending_export_over, city_resource_export_over(data.resource));
 }
 
 static void draw_background(void)
@@ -151,7 +167,7 @@ static void draw_foreground(void)
             if (trade_status & TRADE_STATUS_IMPORT) {
                 int x_offset = 32 + (215 - lang_text_get_width(54, 5, FONT_NORMAL_BLACK)) / 2;
                 width = lang_text_draw(54, 5, x_offset, 221, FONT_NORMAL_BLACK);
-                int trade_quantity = city_resource_import_over(data.resource);
+                int trade_quantity = shown_import_over();
                 if (trade_quantity == 0) {
                     text_draw(translation_for(TR_ADVISOR_TRADE_NO_LIMIT), x_offset + width, 221, FONT_NORMAL_BLACK, 0);
                 } else {
@@ -174,7 +190,7 @@ static void draw_foreground(void)
             if (trade_status & TRADE_STATUS_EXPORT) {
                 int x_offset = 324 + (220 - lang_text_get_width(54, 6, FONT_NORMAL_BLACK)) / 2;
                 width = lang_text_draw(54, 6, x_offset, 221, FONT_NORMAL_BLACK);
-                int trade_quantity = city_resource_export_over(data.resource);
+                int trade_quantity = shown_export_over();
                 text_draw_number(trade_quantity, 0, " ", x_offset + width, 221, FONT_NORMAL_BLACK, 0);
                 arrow_buttons_draw(0, 0, export_amount_arrow_buttons, 2);
             } else {
@@ -268,17 +284,29 @@ static void button_ok(int param1, int param2)
 
 static void button_trade_up_down(int trade_type, int is_down)
 {
+    // The buttons repeat while they are held down: the amount is counted on from what was asked for last
     if (trade_type == TRADE_STATUS_IMPORT) {
-        city_resource_change_import_over(data.resource, is_down ? -1 : 1);
+        int amount = shown_import_over();
+        int new_amount = calc_bound(amount + (is_down ? -1 : 1), 0, 100);
+        if (new_amount != amount) {
+            multiplayer_call_pending_set(&data.pending_import_over, new_amount);
+            multiplayer_call(MP_CALL_RESOURCE_SET_IMPORT_OVER, 2, data.resource, new_amount);
+        }
     } else if (trade_type == TRADE_STATUS_EXPORT) {
-        city_resource_change_export_over(data.resource, is_down ? -1 : 1);
+        int amount = shown_export_over();
+        int new_amount = calc_bound(amount + (is_down ? -1 : 1), 0, 100);
+        if (new_amount != amount) {
+            multiplayer_call_pending_set(&data.pending_export_over, new_amount);
+            multiplayer_call(MP_CALL_RESOURCE_SET_EXPORT_OVER, 2, data.resource, new_amount);
+        }
     }
 }
 
 static void button_toggle_industry(const generic_button *button)
 {
     if (building_count_total(resource_get_data(data.resource)->industry) > 0) {
-        city_resource_toggle_mothballed(data.resource);
+        multiplayer_call(MP_CALL_RESOURCE_SET_MOTHBALLED, 2, data.resource,
+            city_resource_is_mothballed(data.resource) ? 0 : 1);
     }
 }
 
@@ -293,13 +321,15 @@ static void button_toggle_trade(const generic_button *button)
         window_empire_show();
         return;
     }
-    city_resource_cycle_trade_status(data.resource, status);
+    multiplayer_call(MP_CALL_RESOURCE_SET_TRADE_STATUS, 3, data.resource, status,
+        (city_resource_trade_status(data.resource) & status) ? 0 : 1);
 }
 
 static void button_toggle_stockpile(const generic_button *button)
 {
     if (resource_is_storable(data.resource)) {
-        city_resource_toggle_stockpiled(data.resource);
+        multiplayer_call(MP_CALL_RESOURCE_SET_STOCKPILED, 2, data.resource,
+            city_resource_is_stockpiled(data.resource) ? 0 : 1);
     }
 }
 

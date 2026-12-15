@@ -34,6 +34,7 @@
 #include "window/editor/attributes.h"
 #include "window/editor/scenario_events.h"
 #include "window/plain_message_dialog.h"
+#include "multiplayer/session.h"
 
 #include <string.h>
 
@@ -153,6 +154,11 @@ static int parse_integer(uint8_t *string, int *value)
 
 void game_cheat_activate(void)
 {
+    if (multiplayer_session_is_active()) {
+        // A cheat would change the city on one computer only. They stay off until they are sent to all players.
+        data.is_cheating = 0;
+        return;
+    }
     if (window_is(WINDOW_BUILDING_INFO)) {
         building_type b_type = window_building_info_get_building_type();
         switch (b_type) { //add more buildings to prevent debugging softlock
@@ -426,7 +432,7 @@ static void game_cheat_fill_markets(uint8_t *args)
 
 int game_cheat_filled_markets(void)
 {
-    return data.filled_markets;
+    return data.filled_markets && !multiplayer_session_is_active();
 }
 
 void game_cheat_reset_markets_filled(void)
@@ -436,6 +442,9 @@ void game_cheat_reset_markets_filled(void)
 
 void game_cheat_parse_command(uint8_t *command)
 {
+    if (multiplayer_session_is_active()) {
+        return;
+    }
     uint8_t command_to_call[MAX_COMMAND_SIZE];
     int next_arg = parse_word(command, command_to_call);
     for (int i = 0; i < NUMBER_OF_COMMANDS; i++) {
@@ -446,13 +455,13 @@ void game_cheat_parse_command(uint8_t *command)
 }
 int game_cheat_extra_legions(void)
 {
-    return data.extra_legions_unlocked;
+    return data.extra_legions_unlocked && !multiplayer_session_is_active();
 }
 int game_cheat_disabled_legions_consumption(void)
 {
-    return data.disabled_legions_consumption;
+    return data.disabled_legions_consumption && !multiplayer_session_is_active();
 }
 int game_cheat_disabled_invasions(void)
 {
-    return data.disabled_invasions;
+    return data.disabled_invasions && !multiplayer_session_is_active();
 }

@@ -32,6 +32,8 @@
 #include "scenario/invasion.h"
 #include "scenario/property.h"
 #include "scenario/request.h"
+#include "multiplayer/session.h"
+#include "multiplayer/call.h"
 #include "translation/translation.h"
 #include "window/advisor/imperial.h"
 #include "window/empire.h"
@@ -765,7 +767,7 @@ static void confirm_nothing(int accepted, int checked)
 static void confirm_send_troops(int accepted, int checked)
 {
     if (accepted) {
-        formation_legions_dispatch_to_distant_battle();
+        multiplayer_call(MP_CALL_DISPATCH_TO_DISTANT_BATTLE, 0);
         window_empire_show();
     }
 }
@@ -773,10 +775,7 @@ static void confirm_send_troops(int accepted, int checked)
 static void confirm_send_goods(int accepted, int checked)
 {
     if (accepted) {
-        scenario_request_dispatch(data.selected_request_id);
-        if (!checked && city_resource_is_stockpiled(data.selected_resource)) {
-            city_resource_toggle_stockpiled(data.selected_resource);
-        }
+        multiplayer_call(MP_CALL_REQUEST_DISPATCH, 2, data.selected_request_id, checked ? 1 : 0);
     }
 }
 
@@ -795,7 +794,9 @@ static void button_handle_request(const generic_button *button)
     const request *r = &data.requests[index];
 
     if (status) {
-        city_military_clear_empire_service_legions();
+        if (!multiplayer_session_is_active()) {
+            city_military_clear_empire_service_legions();
+        }
         switch (status) {
             case CITY_REQUEST_STATUS_NO_LEGIONS_AVAILABLE:
                 window_popup_dialog_show(POPUP_DIALOG_NO_LEGIONS_AVAILABLE, confirm_nothing, 0);
@@ -807,7 +808,8 @@ static void button_handle_request(const generic_button *button)
                 window_popup_dialog_show(POPUP_DIALOG_SEND_TROOPS, confirm_send_troops, 2);
                 break;
             case CITY_REQUEST_STATUS_NOT_ENOUGH_RESOURCES:
-                city_resource_toggle_stockpiled(r->resource);
+                multiplayer_call(MP_CALL_RESOURCE_SET_STOCKPILED, 2, r->resource,
+                    city_resource_is_stockpiled(r->resource) ? 0 : 1);
                 break;
             default:
                 data.selected_resource = r->resource;

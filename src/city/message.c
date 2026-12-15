@@ -12,6 +12,7 @@
 #include "game/settings.h"
 #include "game/time.h"
 #include "graphics/window.h"
+#include "multiplayer/session.h"
 #include "scenario/request.h"
 #include "sound/effect.h"
 #include "window/message_dialog.h"
@@ -227,7 +228,9 @@ void city_message_post(int use_popup, int message_type, int param1, int param2)
     if (is_invasion_message(msg->message_type) && setting_game_speed() > 70) {
         setting_set_default_game_speed();
     }
-    if ((use_popup && window_is(WINDOW_CITY)) || window_is(WINDOW_BUILDING_INFO)) {
+    // In a co-op game the city runs on while a building window is open: no message may push that window aside
+    if ((use_popup && window_is(WINDOW_CITY)) ||
+        (window_is(WINDOW_BUILDING_INFO) && !multiplayer_session_is_active())) {
         show_message_popup(id);
     } else if (use_popup) {
         // add to queue to be processed when player returns to city

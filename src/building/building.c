@@ -35,6 +35,7 @@
 #include "game/save_version.h"
 #include "game/undo.h"
 #include "map/building.h"
+#include "multiplayer/call.h"
 #include "map/building_tiles.h"
 #include "map/bridge.h"
 #include "map/desirability.h"
@@ -209,6 +210,9 @@ static void remove_adjacent_types(building *b)
     b->next_of_type = 0;
 }
 
+// Co-op: the owner new buildings get, or 0 for the player whose order is being carried out
+static int owner_of_new_buildings;
+
 building *building_create(building_type type, int x, int y)
 {
     building *b;
@@ -230,7 +234,8 @@ building *building_create(building_type type, int x, int y)
     }
 
     b->state = BUILDING_STATE_CREATED;
-    b->faction_id = 1;
+    // Co-op: who had it built. 1 is the host or the city itself, 2 to 4 the players who joined.
+    b->faction_id = (unsigned char) (owner_of_new_buildings ? owner_of_new_buildings : 1 + multiplayer_call_player());
     b->type = type;
     b->size = props->size;
     b->created_sequence = extra.created_sequence++;
@@ -570,7 +575,19 @@ static int warehouse_repair(building *b)
     return full_cost;
 }
 
+static int repair_at(int grid_offset);
+
 int building_repair_at(int grid_offset)
+{
+    // Co-op: what is rebuilt stays with the player it belonged to, whoever pays for the repair
+    building *ruin = building_get(map_building_rubble_building_id(grid_offset));
+    owner_of_new_buildings = ruin ? ruin->faction_id : 0;
+    int cost = repair_at(grid_offset);
+    owner_of_new_buildings = 0;
+    return cost;
+}
+
+static int repair_at(int grid_offset)
 {
     building *b = building_get(map_building_rubble_building_id(grid_offset));
 
@@ -1130,7 +1147,7 @@ void building_save_state(buffer *buf, buffer *highest_id, buffer *highest_id_eve
     buffer *sequence, buffer *corrupt_houses)
 {
     int buf_size = sizeof(int32_t) + data.buildings.size * BUILDING_STATE_CURRENT_BUFFER_SIZE;
-    uint8_t *buf_data = malloc(buf_size);
+    uint8_t *buf_data = calloc(1, buf_size);
     buffer_init(buf, buf_data, buf_size);
     buffer_write_i32(buf, BUILDING_STATE_CURRENT_BUFFER_SIZE);
     building *b;

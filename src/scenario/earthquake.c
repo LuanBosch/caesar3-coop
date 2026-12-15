@@ -37,6 +37,8 @@ static struct {
     int next_delay;
 } data;
 
+static int custom_delay; // Delay counter in ticks, for the custom earthquake
+
 void scenario_earthquake_init(void)
 {
     data.game_year = scenario.start_year + scenario.earthquake.year;
@@ -214,7 +216,6 @@ void scenario_earthquake_process(void)
     }
     // --- Custom earthquake ---
     if (scenario.earthquake.severity == EARTHQUAKE_CUSTOM) {
-        static int custom_delay = 0; // Delay counter in ticks
         if (data.state == EVENT_NOT_STARTED) { // Start event
             if (game_time_year() == data.game_year && game_time_month() == data.month) {
                 data.state = EVENT_IN_PROGRESS;
@@ -308,6 +309,9 @@ void scenario_earthquake_save_state(buffer *buf)
 
 void scenario_earthquake_load_state(buffer *buf)
 {
+    // Not saved
+    custom_delay = 0;
+    data.next_delay = 0;
     data.game_year = buffer_read_i32(buf);
     data.month = buffer_read_i32(buf);
     data.state = buffer_read_i32(buf);

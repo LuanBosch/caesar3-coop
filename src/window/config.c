@@ -29,6 +29,7 @@
 #include "sound/effect.h"
 #include "sound/music.h"
 #include "sound/speech.h"
+#include "multiplayer/session.h"
 #include "translation/translation.h"
 #include "window/hotkey_config.h"
 #include "window/main_menu.h"
@@ -899,15 +900,18 @@ static int config_change_scroll_speed(int key)
 static int config_set_difficulty(int key)
 {
     config_change_basic(key);
-    while (setting_difficulty() > data.config_values[key].new_value) setting_decrease_difficulty();
-    while (setting_difficulty() < data.config_values[key].new_value) setting_increase_difficulty();
+    // The player's own value, not setting_difficulty(): in a co-op game that one returns the host's
+    // difficulty, which these calls cannot change, and the loops would never end
+    int wanted = calc_bound(data.config_values[key].new_value, DIFFICULTY_VERY_EASY, DIFFICULTY_VERY_HARD);
+    while ((int) setting_own_difficulty() > wanted) setting_decrease_difficulty();
+    while ((int) setting_own_difficulty() < wanted) setting_increase_difficulty();
     return 1;
 }
 
 static int config_enable_gods_effects(int key)
 {
     config_change_basic(key);
-    if (setting_gods_enabled() != data.config_values[key].new_value) setting_toggle_gods_enabled();
+    if (setting_own_gods_enabled() != data.config_values[key].new_value) setting_toggle_gods_enabled();
     return 1;
 }
 
@@ -1248,11 +1252,11 @@ static void fetch_original_config_values(void)
     data.config_values[CONFIG_ORIGINAL_SCROLL_SPEED].original_value = setting_scroll_speed();
     data.config_values[CONFIG_ORIGINAL_SCROLL_SPEED].new_value = setting_scroll_speed();
 
-    data.config_values[CONFIG_ORIGINAL_DIFFICULTY].original_value = setting_difficulty();
-    data.config_values[CONFIG_ORIGINAL_DIFFICULTY].new_value = setting_difficulty();
+    data.config_values[CONFIG_ORIGINAL_DIFFICULTY].original_value = setting_own_difficulty();
+    data.config_values[CONFIG_ORIGINAL_DIFFICULTY].new_value = setting_own_difficulty();
 
-    data.config_values[CONFIG_ORIGINAL_GODS_EFFECTS].original_value = setting_gods_enabled();
-    data.config_values[CONFIG_ORIGINAL_GODS_EFFECTS].new_value = setting_gods_enabled();
+    data.config_values[CONFIG_ORIGINAL_GODS_EFFECTS].original_value = setting_own_gods_enabled();
+    data.config_values[CONFIG_ORIGINAL_GODS_EFFECTS].new_value = setting_own_gods_enabled();
 
     //  player name
 
@@ -2120,6 +2124,8 @@ static void button_close(const generic_button *button)
     }
     if (apply_changed_configs() && save == 1) {
         config_save();
+        // Co-op: the host's options are the ones that count, the other players get them with the city
+        multiplayer_session_on_options_changed();
         window_go_back();
         return;
     }

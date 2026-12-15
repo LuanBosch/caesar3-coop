@@ -68,6 +68,23 @@ void random_save_state(buffer *buf);
  */
 void random_load_state(buffer *buf);
 
+/**
+ * Random number for use by the simulation: 0 to 32767.
+ * Unlike the stdlib variants below, it gives the same sequence on every computer
+ * that runs the same game state, which multiplayer requires.
+ */
+int random_sim(void);
+
+/**
+ * Random number for use by the simulation, from min (inclusive) to max (exclusive).
+ * Returns min if max is not larger than min.
+ */
+int random_between_sim(int min, int max);
+
+/**
+ * Random numbers from the C library, seeded by the clock.
+ * Only for things that do not affect the simulation, such as weather particles.
+ */
 int random_from_stdlib(void);
 
 int random_between_from_stdlib(int min, int max);

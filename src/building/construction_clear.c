@@ -23,6 +23,7 @@
 #include "map/routing_terrain.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
+#include "multiplayer/players.h"
 #include "translation/translation.h"
 #include "window/popup_dialog.h"
 
@@ -40,6 +41,20 @@ static struct {
     int repair_cost;
     int repairable_buildings[1000];
 } confirm;
+
+// Co-op: the answers go to the player's build order instead of straight to the map
+static void (*clear_answer_callback)(int fort, int bridge, int monument);
+static void (*repair_accept_callback)(void);
+static void (*next_repair_accept_callback)(void);
+
+// Co-op: the owner of a building that the clearing left standing because it is another player's, or -1
+static int left_standing_for_owner = -1;
+
+static int is_building_of_another_player_at(int grid_offset)
+{
+    int building_id = map_building_at(grid_offset);
+    return building_id && !multiplayer_players_may_change(building_get(building_id));
+}
 
 static building *get_deletable_building(int grid_offset)
 {
@@ -61,6 +76,10 @@ static building *get_deletable_building(int grid_offset)
     if (b->state == BUILDING_STATE_DELETED_BY_PLAYER || b->is_deleted) {
         return 0;
     }
+    if (!multiplayer_players_may_change(b)) {
+        left_standing_for_owner = multiplayer_players_owner_of(b);
+        return 0;
+    }
     return b;
 }
 
@@ -75,6 +94,9 @@ unsigned int building_construction_clear_select(int x_start, int y_start, int x_
         for (int x = x_min; x <= x_max; x++) {
 
             int grid_offset = map_grid_offset(x, y);
+            if (is_building_of_another_player_at(grid_offset)) {
+                continue; // it stays, so it is not shown as going and costs nothing
+            }
             building *b = get_deletable_building(grid_offset);
 
             if (map_property_is_deleted(grid_offset) || (b && map_property_is_deleted(b->grid_offset))) {
@@ -122,6 +144,7 @@ static int is_shared_building_at(int grid_offset)
 static unsigned int clear_land_confirmed(int x_start, int y_start, int x_end, int y_end)
 {
     unsigned int items_placed = 0;
+    left_standing_for_owner = -1;
     game_undo_restore_building_state();
     game_undo_restore_map(0);
     int x_min, x_max, y_min, y_max;
@@ -216,7 +239,9 @@ static unsigned int clear_land_confirmed(int x_start, int y_start, int x_end, in
                 map_aqueduct_remove(grid_offset);
             } else if (map_terrain_is(grid_offset, TERRAIN_WATER)) { // only bridges fall here
                 int figures_on_bridge = map_bridge_has_figures(grid_offset);
-                if (city_figures_total_invading_enemies() > 3) { // 3 is also the amount to determine immigration
+                if (is_building_of_another_player_at(grid_offset)) {
+                    left_standing_for_owner = multiplayer_players_owner_of(building_get(map_building_at(grid_offset)));
+                } else if (city_figures_total_invading_enemies() > 3) { // 3 is also the amount to determine immigration
                     city_warning_show(WARNING_ENEMIES_PREVENT_BRIDGE_DESTRUCTION, NEW_WARNING_SLOT);
                 } else if (figures_on_bridge == 2 || (figures_on_bridge && !config_get(CONFIG_GP_CH_ALWAYS_DESTROY_BRIDGES))) {
                     city_warning_show(WARNING_PEOPLE_ON_BRIDGE, NEW_WARNING_SLOT);
@@ -291,7 +316,22 @@ static unsigned int clear_land_confirmed(int x_start, int y_start, int x_end, in
     figure_roamer_preview_reset(BUILDING_CLEAR_LAND);
     window_invalidate();
 
+    if (left_standing_for_owner >= 0) {
+        multiplayer_players_say_not_yours(left_standing_for_owner, 0);
+        left_standing_for_owner = -1;
+    }
     return items_placed;
+}
+
+static unsigned int finish_clear_land(void)
+{
+    if (clear_answer_callback) {
+        void (*callback)(int, int, int) = clear_answer_callback;
+        clear_answer_callback = 0;
+        callback(confirm.fort_confirmed, confirm.bridge_confirmed, confirm.monument_confirmed);
+        return 0;
+    }
+    return clear_land_confirmed(confirm.x_start, confirm.y_start, confirm.x_end, confirm.y_end);
 }
 
 static void confirm_delete_fort(int accepted, int checked)
@@ -301,7 +341,7 @@ static void confirm_delete_fort(int accepted, int checked)
     } else {
         confirm.fort_confirmed = -1;
     }
-    clear_land_confirmed(confirm.x_start, confirm.y_start, confirm.x_end, confirm.y_end);
+    finish_clear_land();
 }
 
 static void confirm_delete_bridge(int accepted, int checked)
@@ -311,7 +351,7 @@ static void confirm_delete_bridge(int accepted, int checked)
     } else {
         confirm.bridge_confirmed = -1;
     }
-    clear_land_confirmed(confirm.x_start, confirm.y_start, confirm.x_end, confirm.y_end);
+    finish_clear_land();
 }
 
 static void confirm_delete_monument(int accepted, int checked)
@@ -321,11 +361,13 @@ static void confirm_delete_monument(int accepted, int checked)
     } else {
         confirm.monument_confirmed = -1;
     }
-    clear_land_confirmed(confirm.x_start, confirm.y_start, confirm.x_end, confirm.y_end);
+    finish_clear_land();
 }
 
-unsigned int building_construction_clear_land(int x_start, int y_start, int x_end, int y_end)
+static unsigned int ask_and_clear_land(int x_start, int y_start, int x_end, int y_end,
+    void (*answer_callback)(int fort, int bridge, int monument))
 {
+    clear_answer_callback = answer_callback;
     confirm.fort_confirmed = 0;
     confirm.bridge_confirmed = 0;
     confirm.monument_confirmed = 0;
@@ -341,6 +383,9 @@ unsigned int building_construction_clear_land(int x_start, int y_start, int x_en
         for (int x = x_min; x <= x_max; x++) {
             int grid_offset = map_grid_offset(x, y);
             int building_id = map_building_at(grid_offset);
+            if (is_building_of_another_player_at(grid_offset)) {
+                continue; // it stays, so there is nothing to ask about
+            }
             if (building_id) {
                 building *b = building_get(building_id);
                 if (building_is_fort(b->type) || b->type == BUILDING_FORT_GROUND) {
@@ -374,8 +419,33 @@ unsigned int building_construction_clear_land(int x_start, int y_start, int x_en
         window_popup_dialog_show(POPUP_DIALOG_DELETE_BRIDGE, confirm_delete_bridge, 2);
         return BUILDING_CONSTRUCTION_CLEAR_LAND_INTERRUPTED;
     } else {
-        return clear_land_confirmed(x_start, y_start, x_end, y_end);
+        return finish_clear_land();
     }
+}
+
+unsigned int building_construction_clear_land(int x_start, int y_start, int x_end, int y_end)
+{
+    return ask_and_clear_land(x_start, y_start, x_end, y_end, 0);
+}
+
+void building_construction_clear_land_ask(int x_start, int y_start, int x_end, int y_end,
+    void (*on_answer)(int fort, int bridge, int monument))
+{
+    ask_and_clear_land(x_start, y_start, x_end, y_end, on_answer);
+}
+
+unsigned int building_construction_clear_land_answered(int x_start, int y_start, int x_end, int y_end,
+    int fort, int bridge, int monument)
+{
+    confirm.x_start = x_start;
+    confirm.y_start = y_start;
+    confirm.x_end = x_end;
+    confirm.y_end = y_end;
+    confirm.fort_confirmed = fort;
+    confirm.bridge_confirmed = bridge;
+    confirm.monument_confirmed = monument;
+    confirm.repair_confirmed = 0;
+    return clear_land_confirmed(x_start, y_start, x_end, y_end);
 }
 
 color_t building_construction_clear_color(void)
@@ -450,8 +520,15 @@ static void confirm_repair_buildings(int accepted, int checked)
         confirm.repair_confirmed = -1;
     }
     if (accepted == 1) {
-        repair_land_confirmed(0, confirm.x_start, confirm.y_start, confirm.x_end, confirm.y_end, 0);
+        if (repair_accept_callback) {
+            void (*callback)(void) = repair_accept_callback;
+            repair_accept_callback = 0;
+            callback();
+        } else {
+            repair_land_confirmed(0, confirm.x_start, confirm.y_start, confirm.x_end, confirm.y_end, 0);
+        }
     }
+    repair_accept_callback = 0;
 }
 
 int building_construction_repair_land(int measure_only, int x_start, int y_start, int x_end, int y_end, int *buildings_count)
@@ -461,6 +538,8 @@ int building_construction_repair_land(int measure_only, int x_start, int y_start
     if (measure_only) {
         return repair_land_confirmed(measure_only, x_start, y_start, x_end, y_end, buildings_count);
     }
+    repair_accept_callback = next_repair_accept_callback;
+    next_repair_accept_callback = 0;
 
     int repairable_buildings = 0;    // First, measure to see if there are any repairable buildings and get the cost
     int repair_cost = repair_land_confirmed(1, x_start, y_start, x_end, y_end, &repairable_buildings);
@@ -498,4 +577,19 @@ int building_construction_repair_land(int measure_only, int x_start, int y_start
     } else {
         return 0;// No buildings to repair, return 0 cost
     }
+}
+
+void building_construction_repair_land_ask(int x_start, int y_start, int x_end, int y_end, void (*on_accept)(void))
+{
+    next_repair_accept_callback = on_accept;
+    building_construction_repair_land(0, x_start, y_start, x_end, y_end, 0);
+    // Measuring marks the tiles for the preview. Nothing has been repaired yet, so the marks go again.
+    map_property_clear_constructing_and_deleted();
+}
+
+int building_construction_repair_land_answered(int x_start, int y_start, int x_end, int y_end)
+{
+    confirm.repair_confirmed = 1;
+    memset(confirm.repairable_buildings, 0, sizeof(confirm.repairable_buildings));
+    return repair_land_confirmed(0, x_start, y_start, x_end, y_end, 0);
 }

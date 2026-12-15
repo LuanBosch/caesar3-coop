@@ -11,6 +11,7 @@
 #include "graphics/panel.h"
 #include "graphics/text.h"
 #include "graphics/window.h"
+#include "multiplayer/call_advisors.h"
 #include "translation/translation.h"
 #include "widget/dropdown_button.h"
 
@@ -37,6 +38,14 @@ static dropdown_button year_dropdowns[2];
 static int year_dropdowns_initialized;
 static int left_years_ago = 1;
 static int right_years_ago = 0;
+static multiplayer_call_pending pending_tax_percentage;
+static int tax_percentage_drawn;
+
+// In a co-op game a new tax rate takes a moment to arrive: until then the rate the player asked for is shown
+static int shown_tax_percentage(void)
+{
+    return multiplayer_call_pending_value(&pending_tax_percentage, city_finance_tax_percentage());
+}
 
 static void draw_row(int group, int number, int y, int value_left, int value_right)
 {
@@ -81,7 +90,8 @@ static int draw_background(void)
 
     // tax percentage and estimated income
     lang_text_draw(60, 1, 70, 81, FONT_NORMAL_WHITE);
-    width = text_draw_percentage(city_finance_tax_percentage(), 240, 81, FONT_NORMAL_WHITE);
+    tax_percentage_drawn = shown_tax_percentage();
+    width = text_draw_percentage(tax_percentage_drawn, 240, 81, FONT_NORMAL_WHITE);
     width += lang_text_draw(60, 4, 240 + width, 81, FONT_NORMAL_WHITE);
     lang_text_draw_amount(8, 0, city_finance_estimated_tax_income(), 240 + width, 81, FONT_NORMAL_WHITE);
 
@@ -126,6 +136,9 @@ static int draw_background(void)
 
 static void draw_foreground(void)
 {
+    if (shown_tax_percentage() != tax_percentage_drawn) {
+        window_request_refresh();
+    }
     setup_year_dropdowns();
     update_year_dropdowns();
     arrow_buttons_draw(0, 0, arrow_buttons_taxes, 2);
@@ -144,9 +157,14 @@ static int handle_mouse(const mouse *m)
 
 static void button_change_taxes(int is_down, int param2)
 {
-    city_finance_change_tax_percentage(is_down ? -1 : 1);
-    city_finance_estimate_taxes();
-    city_finance_calculate_totals();
+    // The button repeats while it is held down: the rate is counted on from what was asked for last
+    int tax_percentage = shown_tax_percentage();
+    int new_tax_percentage = calc_bound(tax_percentage + (is_down ? -1 : 1), 0, 25);
+    if (new_tax_percentage == tax_percentage) {
+        return;
+    }
+    multiplayer_call_pending_set(&pending_tax_percentage, new_tax_percentage);
+    multiplayer_call(MP_CALL_SET_TAX_RATE, 1, new_tax_percentage);
     window_invalidate();
 }
 

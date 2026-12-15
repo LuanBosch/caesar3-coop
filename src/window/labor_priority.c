@@ -7,6 +7,7 @@
 #include "graphics/panel.h"
 #include "graphics/window.h"
 #include "input/input.h"
+#include "multiplayer/call_advisors.h"
 
 #define MIN_DIALOG_WIDTH 320
 
@@ -56,6 +57,9 @@ static int get_dialog_width(void)
 static void draw_background(void)
 {
     window_draw_underlying_window();
+
+    // In a co-op game another player may change the priorities while this window is open
+    data.max_items = city_labor_max_selectable_priority(data.category);
 
     graphics_in_dialog();
 
@@ -112,7 +116,7 @@ static void handle_input(const mouse *m, const hotkeys *h)
 static void button_set_priority(const generic_button *button)
 {
     int new_priority = button->parameter1;
-    city_labor_set_priority(data.category, new_priority);
+    multiplayer_call(MP_CALL_SET_LABOR_PRIORITY, 2, data.category, new_priority);
     window_go_back();
 }
 

@@ -35,4 +35,10 @@ void city_labor_set_priority(int category, int new_priority);
 
 int city_labor_max_selectable_priority(int category);
 
+/**
+ * Puts back what this file keeps between ticks without saving it. Called when a city is loaded, so that
+ * every computer in a co-op game continues from the same values.
+ */
+void city_labor_reset_unsaved_state(void);
+
 #endif // CITY_LABOR_H

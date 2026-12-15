@@ -13,6 +13,10 @@
 #include "graphics/window.h"
 #include "input/mouse.h"
 #include "input/touch.h"
+#include "game/file.h"
+#include "multiplayer/session.h"
+#include "multiplayer/test.h"
+#include "window/city.h"
 #include "platform/file_manager.h"
 #include "platform/android/android.h"
 #include "platform/arguments.h"
@@ -425,7 +429,8 @@ static void main_loop(void)
 #endif
         return;
     }
-    if (data.active) {
+    if (data.active || multiplayer_session_is_active()) {
+        // A co-op game keeps running while the window is hidden: other players depend on it
         run_and_draw();
     } else {
         SDL_WaitEvent(NULL);
@@ -601,6 +606,54 @@ static int pre_init(const char *custom_data_dir)
     return 0;
 }
 
+static void start_multiplayer(const augustus_args *args)
+{
+    if (!args->multiplayer.host && !args->multiplayer.join_address && !args->multiplayer.load_file) {
+        return;
+    }
+    multiplayer_session_test_options test_options;
+    test_options.log_file = args->multiplayer.log_file;
+    test_options.exit_after_seconds = args->multiplayer.exit_after_seconds;
+    test_options.command_interval_frames = args->multiplayer.test_command_interval;
+    test_options.desync_after_seconds = args->multiplayer.test_desync_after_seconds;
+    test_options.dump_dir = args->multiplayer.test_dump_dir;
+    test_options.dump_from_tick = args->multiplayer.test_dump_from_tick;
+    test_options.dump_count = args->multiplayer.test_dump_count;
+    test_options.game_speed = args->multiplayer.test_game_speed;
+    test_options.close_windows_after_ms = args->multiplayer.test_close_windows_after_ms;
+    test_options.verify_commands = args->multiplayer.test_verify_commands;
+    test_options.mouse_builds = args->multiplayer.test_mouse_builds;
+    test_options.ui_clicks = args->multiplayer.test_ui_clicks;
+    test_options.shots = args->multiplayer.test_shots;
+    test_options.load_file = args->multiplayer.load_file;
+    test_options.load_after_seconds = args->multiplayer.load_after_seconds;
+    test_options.win_at_tick = args->multiplayer.test_win_at_tick;
+    test_options.lose_at_tick = args->multiplayer.test_lose_at_tick;
+    test_options.after_mission_end = args->multiplayer.test_after_mission_end;
+    test_options.next_file = args->multiplayer.test_next_file;
+    multiplayer_session_set_test_options(&test_options);
+
+    if (args->multiplayer.load_file && args->multiplayer.load_after_seconds <= 0) {
+        if (game_file_load_saved_game(args->multiplayer.load_file) == 1) {
+            window_city_show();
+        } else {
+            SDL_Log("Unable to open saved game %s", args->multiplayer.load_file);
+        }
+    }
+    if (args->multiplayer.host) {
+        if (!multiplayer_session_host(args->multiplayer.port, args->multiplayer.player_name)) {
+            SDL_Log("Unable to host a co-op game: the network port could not be opened");
+            multiplayer_session_report_start_failure(0);
+        }
+    } else if (args->multiplayer.join_address) {
+        if (!multiplayer_session_join(args->multiplayer.join_address, args->multiplayer.port,
+            args->multiplayer.player_name)) {
+            SDL_Log("Unable to join the co-op game at %s", args->multiplayer.join_address);
+            multiplayer_session_report_start_failure(1);
+        }
+    }
+}
+
 static void setup(const augustus_args *args)
 {
     system_setup_crash_handler();
@@ -689,6 +742,21 @@ static void setup(const augustus_args *args)
         SDL_Log("Exiting: game init failed");
         exit_with_status(2);
     }
+
+    if (args->multiplayer_test.save_file) {
+        multiplayer_test_options options;
+        options.save_file = args->multiplayer_test.save_file;
+        options.ticks = args->multiplayer_test.ticks;
+        options.log_file = args->multiplayer_test.log_file;
+        options.seed = args->multiplayer_test.seed;
+        options.dump_tick = args->multiplayer_test.dump_tick;
+        options.dump_dir = args->multiplayer_test.dump_dir;
+        int test_result = multiplayer_test_run(&options);
+        SDL_Log("Multiplayer test finished with result %d", test_result);
+        exit_with_status(test_result);
+    }
+
+    start_multiplayer(args);
 
     data.quit = 0;
     data.active = 1;

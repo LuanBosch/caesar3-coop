@@ -20,6 +20,13 @@ void map_update_granary_internal_roads(const building *b);
 
 int map_has_road_access_granary(int x, int y, map_point *road);
 
+/**
+ * The same checks for a warehouse and a granary, for code that only shows something on screen
+ * (previews, the building window): these do not store the road tile in the building
+ */
+int map_has_road_access_warehouse_for_display(int x, int y, map_point *road);
+int map_has_road_access_granary_for_display(int x, int y, map_point *road);
+
 int map_has_road_access_monument_construction(int x, int y, int size);
 
 int map_closest_road_within_radius(int x, int y, int size, int radius, int *x_road, int *y_road);

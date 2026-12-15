@@ -11,6 +11,7 @@
 #include "graphics/panel.h"
 #include "graphics/text.h"
 #include "graphics/window.h"
+#include "multiplayer/call_advisors.h"
 #include "window/labor_priority.h"
 
 #define ADVISOR_HEIGHT 26
@@ -37,6 +38,14 @@ static arrow_button wage_buttons[] = {
 
 static unsigned int focus_button_id;
 static unsigned int arrow_button_focus;
+static multiplayer_call_pending pending_wages;
+static int wages_drawn;
+
+// In a co-op game new wages take a moment to arrive: until then the wages the player asked for are shown
+static int shown_wages(void)
+{
+    return multiplayer_call_pending_value(&pending_wages, city_labor_wages());
+}
 
 static int draw_background(void)
 {
@@ -61,7 +70,8 @@ static int draw_background(void)
     // wages panel
     inner_panel_draw(64, 350, 32, 2);
     lang_text_draw(50, 14, 70, 359, FONT_NORMAL_WHITE);
-    width = text_draw_number(city_labor_wages(), '@', " ", 230, 359, FONT_NORMAL_WHITE, 0);
+    wages_drawn = shown_wages();
+    width = text_draw_number(wages_drawn, '@', " ", 230, 359, FONT_NORMAL_WHITE, 0);
     width += lang_text_draw(50, 15, 230 + width, 359, FONT_NORMAL_WHITE);
     width += lang_text_draw(50, 18, 230 + width, 359, FONT_NORMAL_WHITE);
     text_draw_number(city_labor_wages_rome(), '@', " )", 230 + width, 359, FONT_NORMAL_WHITE, 0);
@@ -75,6 +85,9 @@ static int draw_background(void)
 
 static void draw_foreground(void)
 {
+    if (shown_wages() != wages_drawn) {
+        window_request_refresh();
+    }
     arrow_buttons_draw(0, 0, wage_buttons, 2);
 
     inner_panel_draw(32, 70, 36, 15);
@@ -108,9 +121,14 @@ static int handle_mouse(const mouse *m)
 
 static void arrow_button_wages(int is_down, int param2)
 {
-    city_labor_change_wages(is_down ? -1 : 1);
-    city_finance_estimate_wages();
-    city_finance_calculate_totals();
+    // The button repeats while it is held down: the wages are counted on from what was asked for last
+    int wages = shown_wages();
+    int new_wages = calc_bound(wages + (is_down ? -1 : 1), 0, 100);
+    if (new_wages == wages) {
+        return;
+    }
+    multiplayer_call_pending_set(&pending_wages, new_wages);
+    multiplayer_call(MP_CALL_SET_WAGES, 1, new_wages);
     window_invalidate();
 }
 

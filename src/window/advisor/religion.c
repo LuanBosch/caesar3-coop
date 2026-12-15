@@ -15,6 +15,7 @@
 #include "graphics/text.h"
 #include "window/hold_festival.h"
 #include "window/epithets.h"
+#include "multiplayer/session.h"
 
 static void button_hold_festival(const generic_button *button);
 static void button_epithets(const generic_button *button);
@@ -170,7 +171,9 @@ static int draw_background(void)
     // oracles
     draw_oracle_row();
 
-    city_gods_calculate_least_happy();
+    if (!multiplayer_session_is_active()) { // in a co-op game the session does this once a game day
+        city_gods_calculate_least_happy();
+    }
 
     lang_text_draw_multiline(59, 21 + get_religion_advice(), 52, 208, 540, FONT_NORMAL_BLACK);
 

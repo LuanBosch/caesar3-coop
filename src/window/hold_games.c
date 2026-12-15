@@ -21,6 +21,7 @@
 #include "graphics/panel.h"
 #include "graphics/window.h"
 #include "input/input.h"
+#include "multiplayer/call_advisors.h"
 #include "translation/translation.h"
 #include "window/advisors.h"
 #include "window/city.h"
@@ -54,15 +55,12 @@ static struct {
     unsigned int focus_game_button_id;
     int return_to_city;
     int game_possible;
+    int selected_game_id; // what the player has picked in this window: it becomes part of the city when games are held
 } data;
 
 static void draw_background(void)
 {
-    int selected_game_id = city_data.games.selected_games_id;
-    if (!selected_game_id) {
-        city_data.games.selected_games_id = 1;
-        selected_game_id = 1;
-    }
+    int selected_game_id = data.selected_game_id;
     games_type *game = city_games_get_game_type(selected_game_id);
 
     window_advisors_draw_dialog_background();
@@ -162,7 +160,7 @@ static void handle_input(const mouse *m, const hotkeys *h)
 
 static void button_game(const generic_button *button)
 {
-    city_data.games.selected_games_id = button->parameter1;
+    data.selected_game_id = button->parameter1;
     window_invalidate();
 }
 
@@ -179,7 +177,10 @@ static void button_close(int param1, int param2)
 static void button_hold_games(int param1, int param2)
 {
     if (data.game_possible) {
-        city_games_schedule(city_data.games.selected_games_id);
+        // In a co-op game another player may have planned games while this window was open
+        if (!city_festival_games_planning_time() && !city_festival_games_active()) {
+            multiplayer_call(MP_CALL_HOLD_GAMES, 1, data.selected_game_id);
+        }
         close_window();
     }
 }
@@ -220,6 +221,11 @@ void window_hold_games_show(int return_to_city)
         get_tooltip
     };
     data.return_to_city = return_to_city;
+    // Starts at the games that were held last
+    data.selected_game_id = city_festival_selected_game_id();
+    if (data.selected_game_id < 1 || data.selected_game_id > MAX_GAMES) {
+        data.selected_game_id = 1;
+    }
     // Make sure entertainment advisor is selected in case it was opened from outside the advisors window
     window_advisors_set_advisor(ADVISOR_ENTERTAINMENT);
     window_show(&window);

@@ -4,8 +4,10 @@
 #include "building/building.h"
 #include "building/clone.h"
 #include "building/roadblock.h"
+#include "building/rotation.h"
 #include "city/constants.h"
 #include "city/finance.h"
+#include "city/view.h"
 #include "core/dir.h"
 #include "core/image.h"
 #include "graphics/button.h"
@@ -17,7 +19,10 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "map/building.h"
+#include "map/grid.h"
 #include "map/water_supply.h"
+#include "multiplayer/call_buildings.h"
+#include "multiplayer/command.h"
 #include "translation/translation.h"
 #include "window/building_info.h"
 #include "window/building/figures.h"
@@ -275,7 +280,20 @@ void window_building_draw_burning_ruin(building_info_context *c)
 
 static void trigger_building_repair(complex_button *button)
 {
-    building_repair_at(button->parameters[0]);
+    // The same order as dragging the repair tool over this one tile: it is carried out on every computer,
+    // which checks again that the ruin is still there, that there is money and that no enemy is near
+    int grid_offset = button->parameters[0];
+    building_construction_order order = { 0 };
+    order.type = BUILDING_REPAIR_LAND;
+    order.x_start = order.x_end = map_grid_offset_to_x(grid_offset);
+    order.y_start = order.y_end = map_grid_offset_to_y(grid_offset);
+    building_rotation_state rotation;
+    building_rotation_get_state(&rotation);
+    order.rotation = rotation.rotation;
+    order.extra_rotation = rotation.extra_rotation;
+    order.road_orientation = rotation.road_orientation;
+    order.view_orientation = city_view_orientation();
+    multiplayer_command_issue_build(&order);
     window_invalidate();
     window_go_back();
 }
@@ -542,7 +560,8 @@ static void button_toggle_figure_state(const generic_button *button)
     int index = button->parameter1;
     building *b = building_get(data.building_id);
     if (building_type_is_roadblock(b->type)) {
-        building_roadblock_set_permission(index, b);
+        multiplayer_call(MP_CALL_ROADBLOCK_SET_PERMISSIONS, 4, data.building_id, b->type, 1 << index,
+            !building_roadblock_get_permission(index, b));
     }
     window_invalidate();
 }
@@ -550,10 +569,9 @@ static void button_toggle_figure_state(const generic_button *button)
 static void button_roadblock_orders(const generic_button *button)
 {
     building *b = building_get(data.building_id);
-    if (affect_all_button_state() == REJECT_ALL) {
-        building_roadblock_accept_none(b);
-    } else {
-        building_roadblock_accept_all(b);
+    if (building_type_is_roadblock(b->type)) {
+        multiplayer_call(MP_CALL_ROADBLOCK_SET_PERMISSIONS, 4, data.building_id, b->type, ROADBLOCK_PERMISSION_ALL,
+            affect_all_button_state() != REJECT_ALL);
     }
     window_invalidate();
 

@@ -27,6 +27,8 @@
 #include "window/popup_dialog.h"
 #include "window/resource_settings.h"
 #include "window/set_salary.h"
+#include "multiplayer/call.h"
+#include "multiplayer/session.h"
 
 #define ADVISOR_HEIGHT 27
 #define RESOURCE_INFO_MAX_TEXT 200
@@ -51,6 +53,7 @@ static generic_button imperial_buttons[] = {
 static unsigned int focus_button_id;
 static unsigned int selected_request_id;
 static unsigned int selected_resource;
+static int keep_stockpiling_offered;
 static uint8_t tooltip_resource_info[RESOURCE_INFO_MAX_TEXT];
 
 static void draw_request(int index, const scenario_request *request)
@@ -99,7 +102,9 @@ static void draw_request(int index, const scenario_request *request)
 
 static int draw_background(void)
 {
-    city_emperor_calculate_gift_costs();
+    if (!multiplayer_session_is_active()) { // in a co-op game the session does this once a game day
+        city_emperor_calculate_gift_costs();
+    }
 
     outer_panel_draw(0, 0, 40, ADVISOR_HEIGHT);
     image_draw(image_group(GROUP_ADVISOR_ICONS) + 2, 10, 10, COLOR_MASK_NONE, SCALE_NONE);
@@ -199,8 +204,7 @@ static void confirm_nothing(int accepted, int checked)
 static void confirm_send_troops(int accepted, int checked)
 {
     if (accepted) {
-        formation_legions_dispatch_to_distant_battle();
-        city_military_clear_empire_service_legions();
+        multiplayer_call(MP_CALL_DISPATCH_TO_DISTANT_BATTLE, 0);
         window_empire_show();
     }
 }
@@ -208,10 +212,10 @@ static void confirm_send_troops(int accepted, int checked)
 static void confirm_send_goods(int accepted, int checked)
 {
     if (accepted) {
-        scenario_request_dispatch(selected_request_id);
-        if (!checked && city_resource_is_stockpiled(selected_resource)) {
-            city_resource_toggle_stockpiled(selected_resource);
-        }
+        // Stockpiling ends with the delivery, unless the player ticked the box to keep it.
+        // Where there was no box to tick, because the goods were not stockpiled, it is left alone.
+        int keep_stockpiling = checked || !keep_stockpiling_offered;
+        multiplayer_call(MP_CALL_REQUEST_DISPATCH, 2, (int) selected_request_id, keep_stockpiling ? 1 : 0);
     }
 }
 
@@ -238,6 +242,7 @@ void button_request(const generic_button *button)
         default:
             selected_resource = city_get_request_resource(index);
             selected_request_id = (status - CITY_REQUEST_STATUS_MAX) & ~CITY_REQUEST_STATUS_RESOURCES_FROM_GRANARY;
+            keep_stockpiling_offered = selected_resource < RESOURCE_MAX && city_resource_is_stockpiled(selected_resource);
             if (status & CITY_REQUEST_STATUS_RESOURCES_FROM_GRANARY) {
                 window_popup_dialog_show_confirmation(
                     translation_for(TR_ADVISOR_DISPATCHING_FOOD_FROM_GRANARIES_TITLE),
@@ -318,8 +323,10 @@ static void get_tooltip_text(advisor_tooltip_result *r)
 
 const advisor_window_type *window_advisor_imperial(void)
 {
-    city_resource_calculate_warehouse_stocks();
-    city_resource_calculate_food_stocks_and_supply_wheat();
+    if (!multiplayer_session_is_active()) { // in a co-op game the session does this once a game day
+        city_resource_calculate_warehouse_stocks();
+        city_resource_calculate_food_stocks_and_supply_wheat();
+    }
     static const advisor_window_type window = {
         draw_background,
         draw_foreground,

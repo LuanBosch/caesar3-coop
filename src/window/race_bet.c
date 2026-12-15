@@ -12,6 +12,7 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "input/input.h"
+#include "multiplayer/call_advisors.h"
 #include "race_bet.h"
 #include "translation/translation.h"
 
@@ -70,6 +71,13 @@ static int init(void)
 
 static void draw_background(void)
 {
+    // In a co-op game another player may place the bet while this window is open
+    if (city_data.games.chosen_horse && !data.in_progress_bet) {
+        data.in_progress_bet = 1;
+        data.chosen_horse = city_data.games.chosen_horse;
+        data.bet_amount = city_data.games.bet_amount;
+    }
+
     window_draw_underlying_window();
 
     graphics_in_dialog_with_size(BLOCK_SIZE * data.width_blocks, BLOCK_SIZE * data.height_blocks);
@@ -177,10 +185,9 @@ static void button_horse_selection(const generic_button *button)
 
 static void button_confirm(const generic_button *button)
 {
-    // save bet and go back
+    // place the bet and go back
     if (!city_data.games.chosen_horse && data.chosen_horse && data.bet_amount) {
-        city_data.games.chosen_horse = data.chosen_horse;
-        city_data.games.bet_amount = data.bet_amount;
+        multiplayer_call(MP_CALL_RACE_BET, 2, (int) data.chosen_horse, (int) data.bet_amount);
         window_go_back();
     }
 }

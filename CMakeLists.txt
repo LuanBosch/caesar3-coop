@@ -107,6 +107,12 @@ endif()
 
 set(CMAKE_C_STANDARD 99)
 
+# Co-op: every computer has to calculate exactly the same city, whatever its processor. Without this, a
+# compiler may merge a multiplication and an addition into one step that rounds differently (Apple Silicon).
+if(CMAKE_COMPILER_IS_GNUCC OR MINGW OR CMAKE_C_COMPILER_ID MATCHES "Clang")
+    set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -ffp-contract=off")
+endif()
+
 if(CMAKE_COMPILER_IS_GNUCC OR MINGW)
     set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wall -Wextra -Wpedantic -Wno-unused-parameter -Wno-missing-field-initializers -Wno-sign-compare -Werror=implicit-function-declaration")
     if(CMAKE_COMPILER_IS_GNUCC AND CMAKE_C_COMPILER_VERSION VERSION_GREATER 5.0)
@@ -460,6 +466,20 @@ set(FIGURETYPE_FILES
     ${PROJECT_SOURCE_DIR}/src/figuretype/water.c
     ${PROJECT_SOURCE_DIR}/src/figuretype/workcamp.c
 )
+set(MULTIPLAYER_FILES
+    ${PROJECT_SOURCE_DIR}/src/multiplayer/call.c
+    ${PROJECT_SOURCE_DIR}/src/multiplayer/call_advisors.c
+    ${PROJECT_SOURCE_DIR}/src/multiplayer/call_buildings.c
+    ${PROJECT_SOURCE_DIR}/src/multiplayer/call_core.c
+    ${PROJECT_SOURCE_DIR}/src/multiplayer/checksum.c
+    ${PROJECT_SOURCE_DIR}/src/multiplayer/command.c
+    ${PROJECT_SOURCE_DIR}/src/multiplayer/extra_state.c
+    ${PROJECT_SOURCE_DIR}/src/multiplayer/players.c
+    ${PROJECT_SOURCE_DIR}/src/multiplayer/session.c
+    ${PROJECT_SOURCE_DIR}/src/multiplayer/socket.c
+    ${PROJECT_SOURCE_DIR}/src/multiplayer/test.c
+)
+
 set(GAME_FILES
     ${PROJECT_SOURCE_DIR}/src/game/campaign/campaign.c
     ${PROJECT_SOURCE_DIR}/src/game/campaign/file.c
@@ -738,6 +758,8 @@ set(WINDOW_FILES
     ${PROJECT_SOURCE_DIR}/src/window/mission_end.c
     ${PROJECT_SOURCE_DIR}/src/window/mission_list.c
     ${PROJECT_SOURCE_DIR}/src/window/mission_selection.c
+    ${PROJECT_SOURCE_DIR}/src/window/multiplayer_lobby.c
+    ${PROJECT_SOURCE_DIR}/src/window/multiplayer_players.c
     ${PROJECT_SOURCE_DIR}/src/window/numeric_input.c
     ${PROJECT_SOURCE_DIR}/src/window/option_popup.c
     ${PROJECT_SOURCE_DIR}/src/window/overlay_menu.c
@@ -833,6 +855,7 @@ set(SOURCE_FILES
     ${FIGURE_FILES}
     ${FIGURETYPE_FILES}
     ${GAME_FILES}
+    ${MULTIPLAYER_FILES}
     ${INPUT_FILES}
     ${MAP_FILES}
     ${ASSETS_FILES}
@@ -1159,7 +1182,7 @@ else()
     endif()
 
     if(WIN32)
-       target_link_libraries(${SHORT_NAME} dbghelp shlwapi)
+       target_link_libraries(${SHORT_NAME} dbghelp shlwapi ws2_32)
     endif()
 
     if(UNIX AND NOT APPLE)

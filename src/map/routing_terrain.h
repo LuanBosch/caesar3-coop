@@ -27,4 +27,10 @@ enum {
 };
 int map_routing_get_destroyable(int grid_offset);
 
+/**
+ * Gives access to the grids that say where walkers, enemies, boats and wall sentries can go, so that
+ * the computers in a co-op game can check they agree on them. Index 0 to 3; returns 0 past the last one.
+ */
+const void *map_routing_terrain_grid_for_comparison(int index, int *size_in_bytes);
+
 #endif // MAP_ROUTING_TERRAIN_H

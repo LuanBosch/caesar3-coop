@@ -17,6 +17,7 @@
 #include "graphics/screen.h"
 #include "graphics/text.h"
 #include "graphics/window.h"
+#include "multiplayer/session.h"
 #include "scenario/custom_messages.h"
 #include "scenario/criteria.h"
 #include "scenario/event/controller.h"
@@ -458,6 +459,7 @@ static void button_start_mission(int param1, int param2)
     window_city_show();
     if (data.back_action != BUTTON_GO_BACK_NONE) {
         city_mission_reset_save_start();
+        multiplayer_session_on_mission_start();
     }
     scenario_events_process_all();
 }

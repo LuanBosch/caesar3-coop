@@ -50,4 +50,10 @@ int window_advisors_get_school_coverage(void);
 int window_advisors_get_library_coverage(void);
 int window_advisors_get_academy_coverage(void);
 
+/**
+ * Works out the figures the advisors show. In a co-op game the session calls this once a game day
+ * on every computer, in place of each time a player opens the advisors.
+ */
+void window_advisors_refresh_figures(void);
+
 #endif // WINDOW_ADVISORS_H

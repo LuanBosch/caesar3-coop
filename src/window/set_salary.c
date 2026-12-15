@@ -14,6 +14,7 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "input/input.h"
+#include "multiplayer/call_advisors.h"
 #include "window/advisors.h"
 
 #define MIN_DIALOG_WIDTH 384
@@ -104,9 +105,7 @@ static void button_set_salary(const generic_button *button)
     int rank = button->parameter1;
 
     if (!city_victory_has_won()) {
-        city_emperor_set_salary_rank(rank);
-        city_finance_update_salary();
-        city_ratings_update_favor_explanation();
+        multiplayer_call(MP_CALL_SET_SALARY, 1, rank);
         window_advisors_show();
     }
 }

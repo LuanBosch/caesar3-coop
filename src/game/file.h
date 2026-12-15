@@ -1,6 +1,7 @@
 #ifndef GAME_FILE_H
 #define GAME_FILE_H
 
+#include <stddef.h>
 #include <stdint.h>
 
 enum {
@@ -33,6 +34,20 @@ int game_file_start_scenario_by_name(const uint8_t *scenario_name);
  * @return 1, 0 for "file does not exist", -1 for "incompatible version", -2 for "invalid file format"
  */
 int game_file_load_saved_game(const char *filename);
+
+/**
+ * Counter that goes up every time a city is loaded or a scenario is started.
+ * Multiplayer uses it to notice that the game in memory was replaced.
+ */
+int game_file_load_generation(void);
+
+/**
+ * Load a saved game that is held in memory (multiplayer snapshots)
+ * @param data Saved game data
+ * @param size Size of the data
+ * @return 1 on success, otherwise the same codes as game_file_load_saved_game
+ */
+int game_file_load_saved_game_from_memory(uint8_t *data, size_t size);
 
 /**
  * Write saved game to disk

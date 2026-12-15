@@ -15,6 +15,7 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "map/grid.h"
+#include "multiplayer/call.h"
 #include "scenario/invasion.h"
 #include "translation/translation.h"
 #include "window/city.h"
@@ -276,45 +277,44 @@ static void button_go_to_legion(const generic_button *button)
     window_city_show();
 }
 
-static void return_legion_to_fort(int legion_id)
-{
-    formation *m = formation_get(formation_for_legion(legion_id));
-    if (!m->in_distant_battle && !m->is_at_fort) {
-        formation_legion_return_home(m);
-        window_invalidate();
-    }
-}
-
+// The orders name the legion by its formation, not by its place in this list:
+// in a co-op game the list may have changed by the time the order is carried out
 static void button_return_to_fort(const generic_button *button)
 {
     int legion_id = button->parameter1;
     int formation_id = formation_for_legion(legion_id + scrollbar.scroll_position);
-    formation *m = formation_get(formation_id);
-    if (m->is_at_fort) {
-        formation_legion_return_to_position(m);
-        window_invalidate();
-    } else {
-        return_legion_to_fort(legion_id + scrollbar.scroll_position);
+    if (!formation_id) {
+        return;
     }
+    const formation *m = formation_get(formation_id);
+    if (m->is_at_fort) {
+        if (formation_legion_can_return_to_position(m)) {
+            multiplayer_call(MP_CALL_LEGION_RETURN_TO_POSITION, 1, formation_id);
+        }
+    } else if (!m->in_distant_battle) {
+        multiplayer_call(MP_CALL_LEGION_RETURN_HOME, 1, formation_id);
+    }
+    window_invalidate();
 }
 
 static void button_empire_service(const generic_button *button)
 {
     int legion_id = button->parameter1;
     int formation_id = formation_for_legion(legion_id + scrollbar.scroll_position);
-    formation_toggle_empire_service(formation_id);
-    formation_calculate_figures();
+    if (!formation_id) {
+        return;
+    }
+    multiplayer_call(MP_CALL_LEGION_SET_EMPIRE_SERVICE, 2, formation_id,
+        formation_get(formation_id)->empire_service ? 0 : 1);
     window_invalidate();
 }
 
 static void button_return_all_or_call_all(const generic_button *button)
 {
     if (get_num_legions_not_at_fort() > 0) {
-        for (unsigned int i = 0; i < num_legions; i++) {
-            return_legion_to_fort(i + 1);
-        }
+        multiplayer_call(MP_CALL_ALL_LEGIONS_RETURN_HOME, 0);
     } else {
-    formation_legion_return_to_position_all();
+        multiplayer_call(MP_CALL_ALL_LEGIONS_RETURN_TO_POSITION, 0);
     }
     window_invalidate();
 }

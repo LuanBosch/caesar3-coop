@@ -148,11 +148,30 @@ static warning *get_warning_slot(int id, const uint8_t *text)
     return 0;
 }
 
+static int suppressed;
+
+void city_warning_set_suppressed(int is_suppressed)
+{
+    suppressed = is_suppressed;
+}
+
+static int show_text(const uint8_t *text, int id);
+
 int city_warning_show_custom(const uint8_t *text, int id)
 {
-    if (!setting_warnings()) {
+    if (!setting_warnings() || suppressed) {
         return 0;
     }
+    return show_text(text, id);
+}
+
+int city_warning_show_notice(const uint8_t *text)
+{
+    return text ? show_text(text, NEW_WARNING_SLOT) : 0;
+}
+
+static int show_text(const uint8_t *text, int id)
+{
     warning *w = get_warning_slot(id, text);
     if (!w) {
         return 0;

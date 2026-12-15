@@ -20,7 +20,7 @@
 #include "graphics/panel.h"
 #include "graphics/text.h"
 #include "graphics/window.h"
-#include "sound/speech.h"
+#include "multiplayer/call_advisors.h"
 #include "translation/translation.h"
 #include "window/empire.h"
 #include "window/option_popup.h"
@@ -68,7 +68,6 @@ static struct {
     int subtitle;
     const char *base_image_name;
     option_menu_item items[3];
-    const char *wav_file;
 } policy_options[] = {
     {
         TR_BUILDING_CARAVANSERAI_POLICY_TITLE,
@@ -78,8 +77,7 @@ static struct {
             { TR_BUILDING_CARAVANSERAI_POLICY_1_TITLE, TR_BUILDING_CARAVANSERAI_POLICY_1 },
             { TR_BUILDING_CARAVANSERAI_POLICY_2_TITLE, TR_BUILDING_CARAVANSERAI_POLICY_2 },
             { TR_BUILDING_CARAVANSERAI_POLICY_3_TITLE, TR_BUILDING_CARAVANSERAI_POLICY_3 }
-        },
-        "wavs/market4.wav"
+        }
     },
     {
         TR_BUILDING_LIGHTHOUSE_POLICY_TITLE,
@@ -89,8 +87,7 @@ static struct {
             { TR_BUILDING_LIGHTHOUSE_POLICY_1_TITLE, TR_BUILDING_LIGHTHOUSE_POLICY_1 },
             { TR_BUILDING_LIGHTHOUSE_POLICY_2_TITLE, TR_BUILDING_LIGHTHOUSE_POLICY_2 },
             { TR_BUILDING_LIGHTHOUSE_POLICY_3_TITLE, TR_BUILDING_LIGHTHOUSE_POLICY_3 }
-        },
-        "wavs/dock1.wav"
+        }
     }
 };
 
@@ -281,9 +278,8 @@ static void apply_policy(int selected_policy)
     if (selected_policy == NO_POLICY) {
         return;
     }
-    city_trade_policy_set(data.policy_type, selected_policy);
-    sound_speech_play_file(policy_options[data.policy_type].wav_file);
-    city_finance_process_sundry(TRADE_POLICY_COST);
+    // The policy is set and paid for, and its sound played, where the action is carried out
+    multiplayer_call(MP_CALL_SET_TRADE_POLICY, 2, data.policy_type, selected_policy);
 }
 
 static void show_policy(trade_policy_type policy_type)

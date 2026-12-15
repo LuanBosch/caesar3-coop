@@ -351,9 +351,29 @@ void setting_toggle_monthly_autosave(void)
     data.monthly_autosave = data.monthly_autosave ? 0 : 1;
 }
 
+// Multiplayer: the host's difficulty and gods setting, used for the duration of a session
+// without touching (or saving over) the player's own settings.
+static struct {
+    int active;
+    set_difficulty difficulty;
+    int gods_enabled;
+} session_override;
+
+void setting_set_session_override(int difficulty, int gods_enabled)
+{
+    session_override.active = 1;
+    session_override.difficulty = (set_difficulty) difficulty;
+    session_override.gods_enabled = gods_enabled;
+}
+
+void setting_clear_session_override(void)
+{
+    session_override.active = 0;
+}
+
 int setting_gods_enabled(void)
 {
-    return data.gods_enabled;
+    return session_override.active ? session_override.gods_enabled : data.gods_enabled;
 }
 
 void setting_toggle_gods_enabled(void)
@@ -362,6 +382,16 @@ void setting_toggle_gods_enabled(void)
 }
 
 set_difficulty setting_difficulty(void)
+{
+    return session_override.active ? session_override.difficulty : data.difficulty;
+}
+
+int setting_own_gods_enabled(void)
+{
+    return data.gods_enabled;
+}
+
+set_difficulty setting_own_difficulty(void)
 {
     return data.difficulty;
 }

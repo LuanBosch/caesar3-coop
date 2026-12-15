@@ -47,4 +47,10 @@ void map_routing_save_state(buffer *buf);
 
 void map_routing_load_state(buffer *buf);
 
+/**
+ * Puts back what this file keeps between ticks without saving it. Called when a city is loaded, so that
+ * every computer in a co-op game continues from the same values.
+ */
+void map_routing_reset_fighting_status(void);
+
 #endif // MAP_ROUTING_H

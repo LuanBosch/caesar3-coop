@@ -3,6 +3,13 @@
 
 void window_building_info_show(int grid_offset);
 
+/**
+ * In a co-op game the city keeps running while this window is open. To be called on every frame, after the
+ * simulation ran: goes back to the city if this window is the one on screen and the building, legion or
+ * walkers it was opened for are gone or have become something else. Does nothing otherwise.
+ */
+void window_building_info_close_if_outdated(void);
+
 int window_building_info_get_building_type(void);
 
 void window_building_info_show_storage_orders(void);

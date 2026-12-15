@@ -31,6 +31,9 @@
 #include "input/touch.h"
 #include "map/building.h"
 #include "map/grid.h"
+#include "multiplayer/session.h"
+#include "multiplayer/call.h"
+#include "multiplayer/players.h"
 #include "scenario/property.h"
 #include "sound/city.h"
 #include "sound/speech.h"
@@ -132,7 +135,7 @@ void widget_city_draw_construction_cost_and_size(void)
 
     if (cost) {
         color_t color;
-        if (cost <= city_finance_treasury()) {
+        if (cost <= multiplayer_players_local_money()) {
             // Color blind friendly
             color = scenario_property_climate() == CLIMATE_DESERT ? COLOR_FONT_ORANGE : COLOR_FONT_ORANGE_LIGHT;
         } else {
@@ -320,6 +323,15 @@ static int handle_legion_click(const map_tile *tile)
     if (tile->grid_offset) {
         int formation_id = formation_legion_at_grid_offset(tile->grid_offset);
         if (formation_id > 0 && !formation_get(formation_id)->in_distant_battle) {
+            const formation *m = formation_get(formation_id);
+            if (!multiplayer_players_may_command(m)) {
+                // Co-op: the legion of another player. A player who is building simply builds next to it.
+                if (building_construction_type()) {
+                    return 0;
+                }
+                multiplayer_players_say_not_yours(multiplayer_players_owner_of_legion(m), 1);
+                return 1;
+            }
             window_city_military_show(formation_id);
             return 1;
         }
@@ -348,7 +360,11 @@ static void build_end(void)
         if (building_construction_type() != BUILDING_NONE) {
             sound_effect_play(SOUND_EFFECT_BUILD);
         }
-        building_construction_place();
+        if (multiplayer_session_is_active()) {
+            building_construction_submit();
+        } else {
+            building_construction_place();
+        }
         widget_minimap_invalidate();
     }
 }
@@ -701,9 +717,9 @@ static void military_map_click(int legion_formation_id, const map_tile *tile)
     }
     int other_formation_id = formation_legion_at_building(tile->grid_offset);
     if (other_formation_id && other_formation_id == legion_formation_id) {
-        formation_legion_return_home(m);
+        multiplayer_call(MP_CALL_LEGION_RETURN_HOME, 1, legion_formation_id);
     } else {
-        formation_legion_move_to(m, tile);
+        multiplayer_call(MP_CALL_LEGION_MOVE_TO, 3, legion_formation_id, tile->x, tile->y);
         if (config_get(CONFIG_UI_MOVE_LEGION_SOUND_SWAP)) {
             sound_speech_play_file("wavs/marching.wav"); //replacement marching sound
         } else {

@@ -17,6 +17,7 @@
 #include "map/figure.h"
 #include "map/grid.h"
 #include "figure.h"
+#include "game/file_io.h"
 
 #define FIGURE_ARRAY_SIZE_STEP 1000
 
@@ -437,9 +438,10 @@ static void figure_save(buffer *buf, const figure *f)
     buffer_write_u8(buf, f->target_height);
     buffer_write_u8(buf, f->collecting_item_id);
     buffer_write_u8(buf, f->trade_ship_failed_dock_attempts);
-    buffer_write_u8(buf, f->phrase_sequence_exact);
-    buffer_write_i8(buf, f->phrase_id);
-    buffer_write_u8(buf, f->phrase_sequence_city);
+    // What a walker says when clicked: only the screen uses it, and clicking a walker changes it
+    buffer_write_u8(buf, game_file_io_is_comparing() ? 0 : f->phrase_sequence_exact);
+    buffer_write_i8(buf, game_file_io_is_comparing() ? 0 : f->phrase_id);
+    buffer_write_u8(buf, game_file_io_is_comparing() ? 0 : f->phrase_sequence_city);
     buffer_write_u16(buf, f->trader_id);
     buffer_write_u8(buf, f->wait_ticks_next_target);
     buffer_write_u8(buf, f->dont_draw_elevated);
@@ -617,12 +619,17 @@ static void figure_load(buffer *buf, figure *f, int figure_buf_size, int version
     }
 }
 
+void figure_save_one(buffer *buf, const figure *f)
+{
+    figure_save(buf, f);
+}
+
 void figure_save_state(buffer *list, buffer *seq)
 {
     buffer_write_i32(seq, data.created_sequence);
 
     int buf_size = 4 + data.figures.size * FIGURE_CURRENT_BUFFER_SIZE;
-    uint8_t *buf_data = malloc(buf_size);
+    uint8_t *buf_data = calloc(1, buf_size);
     buffer_init(list, buf_data, buf_size);
     buffer_write_i32(list, FIGURE_CURRENT_BUFFER_SIZE);
 
@@ -645,7 +652,7 @@ void figure_load_state(buffer *list, buffer *seq, int version)
         buf_size -= 4;
     }
 
-    int figures_to_load = (int) buf_size / figure_buf_size;
+    int figures_to_load = figure_buf_size > 0 ? (int) buf_size / figure_buf_size : 0;
 
     if (!array_init(data.figures, FIGURE_ARRAY_SIZE_STEP, initialize_new_figure, figure_is_active) ||
         !array_expand(data.figures, figures_to_load)) {
@@ -660,6 +667,10 @@ void figure_load_state(buffer *list, buffer *seq, int version)
         if (f->state) {
             highest_id_in_use = i;
         }
+    }
+    if (!figures_to_load) {
+        // Damaged data. Figure 0 stands for "no figure" everywhere and has to exist.
+        array_next(data.figures);
     }
     data.figures.size = highest_id_in_use + 1;
 }

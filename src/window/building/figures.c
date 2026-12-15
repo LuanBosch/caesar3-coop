@@ -26,6 +26,7 @@
 #include "graphics/rich_text.h"
 #include "graphics/text.h"
 #include "graphics/window.h"
+#include "multiplayer/call_buildings.h"
 #include "scenario/property.h"
 #include "translation/translation.h"
 #include "widget/city/city.h"
@@ -872,6 +873,7 @@ void window_building_play_figure_phrase(building_info_context *c)
 static void depot_recall(const generic_button *button)
 {
     int figure_id = button->parameter1;
-    figure_depot_recall(figure_get(figure_id));
+    int depot_building_id = (int) figure_get(figure_id)->building_id;
+    multiplayer_call(MP_CALL_DEPOT_RECALL_CARTS, 3, depot_building_id, BUILDING_DEPOT, figure_id);
     window_city_show();
 }

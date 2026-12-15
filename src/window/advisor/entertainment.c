@@ -19,6 +19,7 @@
 #include "graphics/window.h"
 #include "translation/translation.h"
 #include "window/hold_games.h"
+#include "multiplayer/session.h"
 
 #define ADVISOR_HEIGHT 27
 
@@ -97,8 +98,10 @@ static void draw_games_info(void)
 
 static int draw_background(void)
 {
-    city_gods_calculate_moods(0);
-    city_culture_calculate();
+    if (!multiplayer_session_is_active()) { // in a co-op game the session does this once a game day
+        city_gods_calculate_moods(0);
+        city_culture_calculate();
+    }
 
     outer_panel_draw(0, 0, 40, ADVISOR_HEIGHT);
     image_draw(image_group(GROUP_ADVISOR_ICONS) + 8, 10, 10, COLOR_MASK_NONE, SCALE_NONE);
@@ -210,7 +213,10 @@ static int handle_mouse(const mouse *m)
 
 static void button_hold_games(const generic_button *button)
 {
-    window_hold_games_show(0);
+    // Only when the button is shown: games that are planned or going on cannot be replaced
+    if (!city_festival_games_cooldown() && !city_festival_games_planning_time() && !city_festival_games_active()) {
+        window_hold_games_show(0);
+    }
 }
 
 static void get_tooltip_text(advisor_tooltip_result *r)

@@ -23,6 +23,18 @@ void city_victory_continue_governing(int months);
 
 void city_victory_stop_governing(void);
 
+/**
+ * Co-op: the victory was noted on this computer but its dialog was left to the host.
+ * For a player who is on their own again the next tick shows the dialog after all.
+ */
+void city_victory_show_dialog_again(void);
+
 int city_victory_has_won(void);
+
+/**
+ * Puts back what this file keeps between ticks without saving it. Called when a city is loaded, so that
+ * every computer in a co-op game continues from the same values.
+ */
+void city_victory_reset_unsaved_state(void);
 
 #endif // CITY_VICTORY_H

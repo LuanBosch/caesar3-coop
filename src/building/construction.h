@@ -72,6 +72,46 @@ int building_construction_draw_as_constructing(void);
 */
 int building_construction_place_wall(int grid_offset);
 
+/**
+ * Everything that describes one building action of a player: what, where and turned which way.
+ * In a co-op game this is what travels to the other players.
+ */
+typedef struct {
+    building_type type;
+    int x_start;
+    int y_start;
+    int x_end;
+    int y_end;
+    int rotation;
+    int extra_rotation;
+    int road_orientation;
+    int view_orientation; /**< Direction the map was turned to when the player built */
+    int confirm_fort;     /**< Clear land only: delete forts? 1 yes, -1 no, 0 not asked */
+    int confirm_bridge;   /**< Clear land only: delete bridges? */
+    int confirm_monument; /**< Clear land only: delete monuments? */
+} building_construction_order;
+
+/**
+ * Co-op replacement for building_construction_place(): ends the construction the player is dragging out,
+ * takes its preview off the map and sends it to all players as a build order.
+ */
+void building_construction_submit(void);
+
+/**
+ * Carries out a build order. In a co-op game every computer does this at the same simulation tick.
+ * The building the local player has selected in the menu stays selected.
+ * @param order The order
+ * @param by_local_player Whether the player at this computer gave the order: only they see its warnings
+ * @return 1 when the order was carried out, 0 when it was not possible
+ */
+int building_construction_execute_order(const building_construction_order *order, int by_local_player);
+
+/**
+ * Whether every value of an order is one the game itself can produce.
+ * Looks at the order only, not at the city: the answer is the same on every computer.
+ */
+int building_construction_order_is_well_formed(const building_construction_order *order);
+
 #endif // BUILDING_CONSTRUCTION_H
 
 

@@ -13,6 +13,7 @@
 #include "building/storage.h"
 #include "building/warehouse.h"
 #include "city/buildings.h"
+#include "core/config.h"
 #include "core/dir.h"
 #include "city/finance.h"
 #include "city/military.h"
@@ -34,8 +35,8 @@
 #include "graphics/scrollbar.h"
 #include "graphics/text.h"
 #include "graphics/window.h"
+#include "multiplayer/call_buildings.h"
 #include "scenario/property.h"
-#include "sound/speech.h"
 #include "translation/translation.h"
 #include "window/building_info.h"
 #include "window/option_popup.h"
@@ -185,7 +186,6 @@ static struct {
     int subtitle;
     const char *base_image_name;
     option_menu_item items[4];
-    const char *wav_file;
 } land_trade_policy = {
     TR_BUILDING_CARAVANSERAI_POLICY_TITLE,
     TR_BUILDING_CARAVANSERAI_POLICY_TEXT,
@@ -195,15 +195,13 @@ static struct {
         { TR_BUILDING_CARAVANSERAI_POLICY_1_TITLE, TR_BUILDING_CARAVANSERAI_POLICY_1 },
         { TR_BUILDING_CARAVANSERAI_POLICY_2_TITLE, TR_BUILDING_CARAVANSERAI_POLICY_2 },
         { TR_BUILDING_CARAVANSERAI_POLICY_3_TITLE, TR_BUILDING_CARAVANSERAI_POLICY_3 }
-    },
-    "wavs/market4.wav"
+    }
 };
 static struct {
     int title;
     int subtitle;
     const char *base_image_name;
     option_menu_item items[4];
-    const char *wav_file;
 } sea_trade_policy = {
     TR_BUILDING_LIGHTHOUSE_POLICY_TITLE,
     TR_BUILDING_LIGHTHOUSE_POLICY_TEXT,
@@ -213,8 +211,7 @@ static struct {
         { TR_BUILDING_LIGHTHOUSE_POLICY_1_TITLE, TR_BUILDING_LIGHTHOUSE_POLICY_1 },
         { TR_BUILDING_LIGHTHOUSE_POLICY_2_TITLE, TR_BUILDING_LIGHTHOUSE_POLICY_2 },
         { TR_BUILDING_LIGHTHOUSE_POLICY_3_TITLE, TR_BUILDING_LIGHTHOUSE_POLICY_3 }
-    },
-    "wavs/dock1.wav"
+    }
 };
 
 static generic_button primary_product_producer_button_stockpiling[] = {
@@ -320,7 +317,7 @@ static void toggle_permissions_all(int param1, int param2)
 {
     int *building_permissions;
     int number_of_permissions;
-    int accept_all = param1;
+    int turn_away = param1;
     building *b = building_get(data.building_id);
     int type = b->type;
     if (type == BUILDING_WAREHOUSE) {
@@ -331,10 +328,11 @@ static void toggle_permissions_all(int param1, int param2)
         number_of_permissions = sizeof(granary_permissions_buttons) / sizeof(granary_permissions_buttons[0]);
     }
 
+    int walkers = 0;
     for (int i = 0; i < number_of_permissions; i++) { //do it via loop instead of bit check due to unused permissions
-        int permission = building_permissions[i];
-        building_storage_set_permission(permission, building_get(data.building_id), accept_all);
+        walkers |= 1 << building_permissions[i];
     }
+    multiplayer_call(MP_CALL_STORAGE_SET_PERMISSIONS, 4, data.building_id, type, walkers, !turn_away);
     window_invalidate();
 }
 
@@ -1158,10 +1156,31 @@ const uint8_t *window_building_dock_get_tooltip(building_info_context *c)
 // ====================================================================================================================
 // =====================================================STORAGE DRAWING================================================
 // ====================================================================================================================
+// What a granary or warehouse holds of a resource. A warehouse keeps the amounts in its bays: the totals on
+// the warehouse itself are only brought up to date now and then, and a window must not be what does that.
+static int stored_amount(building *b, int resource)
+{
+    return b->type == BUILDING_WAREHOUSE ? building_warehouse_get_amount(b, resource) : b->resources[resource];
+}
+
+int window_building_storage_count_stored_resource_types(int building_id)
+{
+    building *b = building_get(building_id);
+    if (!b->storage_id) {
+        return 0;
+    }
+    int stored_types = 0;
+    for (int r = RESOURCE_MIN; r < RESOURCE_MAX; r++) {
+        if (stored_amount(b, r) > 0) {
+            stored_types++;
+        }
+    }
+    return stored_types;
+}
+
 void window_building_draw_storage(building_info_context *c)
 {
     building *b = building_get(c->building_id);
-    building_warehouse_recount_resources(b);
     c->advisor_button = ADVISOR_TRADE;
     c->help_id = is_granary(c) ? 3 : 4;
     data.building_id = c->building_id;
@@ -1191,7 +1210,7 @@ void window_building_draw_storage(building_info_context *c)
         int total_stored = 0;
         int x;
         int offset = 0;
-        int stored_types = building_storage_count_stored_resource_types(b->id);
+        int stored_types = window_building_storage_count_stored_resource_types(b->id);
         if (!stored_types) {
             int msg = is_granary(c) ? TR_BUILDING_GRANARY_NO_FOOD : TR_BUILDING_WAREHOUSE_NO_GOODS;
             lang_text_draw_centered(CUSTOM_TRANSLATION, msg, c->x_offset, c->y_offset + 56,
@@ -1199,7 +1218,7 @@ void window_building_draw_storage(building_info_context *c)
             y += 32;
         } else {
             for (int r = RESOURCE_NONE + 1; r < RESOURCE_MAX; r++) {
-                int amount = b->resources[r];
+                int amount = stored_amount(b, r);
                 if (amount <= 0) {
                     continue;
                 }
@@ -1426,11 +1445,13 @@ void window_building_draw_storage_orders_foreground(building_info_context *c)
     button_border_draw(c->x_offset + btn->x_offset - 4, c->y_offset + btn->y_offset - 4, btn->width, btn->height, focused);
     image_buttons_draw(c->x_offset, c->y_offset, distribution_orders_buttons, 2);
 
-    scrollbar_draw(&scrollbar);
-
     const resource_list *list = is_granary(c)
         ? city_resource_get_potential_foods()
         : city_resource_get_potential();
+
+    // The list can change while the window is open: the city does not stand still in a co-op game
+    scrollbar_update_total_elements(&scrollbar, list->size);
+    scrollbar_draw(&scrollbar);
 
     draw_resource_orders_buttons(
         c->x_offset + 24, y_offset + 46, list,
@@ -1554,22 +1575,43 @@ static void resource_state_back(const generic_button *button)
     toggle_resource_state(button, 1);
 }
 
+// The resource in a row of the list of orders, or RESOURCE_NONE. The list is the one of this computer:
+// what goes to the other players is the resource, never the row.
+static resource_type resource_in_orders_row(const building *b, int row)
+{
+    const resource_list *list;
+    if (building_has_supplier_inventory(b->type) || b->type == BUILDING_DOCK) {
+        list = &data.stored_resources;
+    } else if (b->type == BUILDING_WAREHOUSE) {
+        list = city_resource_get_potential();
+    } else {
+        list = city_resource_get_potential_foods();
+    }
+    int index = row + (int) scrollbar.scroll_position - 1;
+    if (index < 0 || index >= (int) list->size) {
+        return RESOURCE_NONE;
+    }
+    return list->items[index];
+}
+
 static void toggle_resource_state(const generic_button *button, int reverse_order)
 {
-    int index = button->parameter1;
     building *b = building_get(data.building_id);
-    index += scrollbar.scroll_position - 1;
-    resource_type resource;
+    resource_type resource = resource_in_orders_row(b, button->parameter1);
+    if (resource == RESOURCE_NONE) {
+        return;
+    }
     if (building_has_supplier_inventory(b->type) || b->type == BUILDING_DOCK) {
-        resource = data.stored_resources.items[index];
-        building_distribution_toggle_good_accepted(b, resource);
-    } else {
-        if (b->type == BUILDING_WAREHOUSE) {
-            resource = city_resource_get_potential()->items[index];
-        } else {
-            resource = city_resource_get_potential_foods()->items[index];
+        multiplayer_call(MP_CALL_DISTRIBUTOR_SET_GOOD, 4, data.building_id, b->type, resource,
+            !building_distribution_is_good_accepted(b, resource));
+    } else if (b->storage_id) {
+        // not accepting -> accepting -> getting -> maintaining, and round again
+        int state = building_storage_get(b->storage_id)->resource_state[resource].state;
+        if (state < 0 || state >= BUILDING_STORAGE_STATE_MAX) {
+            state = BUILDING_STORAGE_STATE_NOT_ACCEPTING;
         }
-        building_storage_cycle_resource_state(b->storage_id, resource, reverse_order);
+        state = (state + (reverse_order ? BUILDING_STORAGE_STATE_MAX - 1 : 1)) % BUILDING_STORAGE_STATE_MAX;
+        multiplayer_call(MP_CALL_STORAGE_SET_RESOURCE_STATE, 4, data.building_id, b->type, resource, state);
     }
     window_invalidate();
 }
@@ -1579,41 +1621,64 @@ static void market_orders(const generic_button *button)
     int index = button->parameter1;
     building *b = building_get(data.building_id);
     if (index == 0) {
-        if (affect_all_button_distribution_state() == ACCEPT_ALL) {
-            building_distribution_accept_all_goods(b);
-        } else {
-            building_distribution_unaccept_all_goods(b);
-        }
+        multiplayer_call(MP_CALL_DISTRIBUTOR_SET_ALL_GOODS, 3, data.building_id, b->type,
+            affect_all_button_distribution_state() == ACCEPT_ALL);
     }
     window_invalidate();
 }
 
 static void storage_toggle_permissions(const generic_button *button)
 {
-    int index = button->parameter1;
+    int permission = button->parameter1;
     building *b = building_get(data.building_id);
-    building_storage_toggle_permission(index, b);
+    if (!b->storage_id) {
+        return;
+    }
+    multiplayer_call(MP_CALL_STORAGE_SET_PERMISSIONS, 4, data.building_id, b->type, 1 << permission,
+        !building_storage_get_permission(permission, b));
     window_invalidate();
 }
 
 static void toggle_mantain(int param1, int param2)
 {
     building *b = building_get(data.building_id);
-    building_storage_toggle_permission(BUILDING_STORAGE_PERMISSION_WORKER, b);
+    if (!b->storage_id) {
+        return;
+    }
+    multiplayer_call(MP_CALL_STORAGE_SET_PERMISSIONS, 4, data.building_id, b->type,
+        1 << BUILDING_STORAGE_PERMISSION_WORKER,
+        !building_storage_get_permission(BUILDING_STORAGE_PERMISSION_WORKER, b));
     window_invalidate();
 }
 
 static void toggle_partial_resource_state(const generic_button *button, int reverse_order)
 {
-    int index = button->parameter1;
     building *b = building_get(data.building_id);
-    int resource;
-    if (b->type == BUILDING_WAREHOUSE) {
-        resource = city_resource_get_potential()->items[index + scrollbar.scroll_position - 1];
-    } else {
-        resource = city_resource_get_potential_foods()->items[index + scrollbar.scroll_position - 1];
+    resource_type resource = resource_in_orders_row(b, button->parameter1);
+    if (resource == RESOURCE_NONE || !b->storage_id) {
+        return;
     }
-    building_storage_cycle_partial_resource_state(b->storage_id, resource, reverse_order);
+    const resource_storage_entry *entry = &building_storage_get(b->storage_id)->resource_state[resource];
+    if (entry->state == BUILDING_STORAGE_STATE_NOT_ACCEPTING) {
+        return; // not accepting is always MAX
+    }
+    // The next quantity, as building_storage_cycle_partial_resource_state() steps through them
+    int step = config_get(CONFIG_GP_STORAGE_INCREMENT_4) ? 4 : 8;
+    int quantity = entry->quantity;
+    if (quantity > BUILDING_STORAGE_QUANTITY_MAX || quantity < step) {
+        quantity = BUILDING_STORAGE_QUANTITY_MAX;
+    } else if (reverse_order) {
+        quantity -= step;
+        if (quantity < step) {
+            quantity = BUILDING_STORAGE_QUANTITY_MAX;
+        }
+    } else {
+        quantity += step;
+        if (quantity > BUILDING_STORAGE_QUANTITY_MAX) {
+            quantity = step;
+        }
+    }
+    multiplayer_call(MP_CALL_STORAGE_SET_RESOURCE_QUANTITY, 4, data.building_id, b->type, resource, quantity);
     window_invalidate();
 }
 
@@ -1631,7 +1696,8 @@ static void button_stockpiling(const generic_button *button)
 {
     building *b = building_get(data.building_id);
     if (building_is_primary_product_producer(b->type)) {
-        building_stockpiling_toggle(b);
+        multiplayer_call(MP_CALL_INDUSTRY_SET_STOCKPILING, 3, data.building_id, b->type,
+            !building_stockpiling_enabled(b));
     }
     window_invalidate();
 }
@@ -1640,26 +1706,26 @@ static void dock_toggle_route(const generic_button *button)
 {
     int route_id = button->parameter1;
     int can_trade = building_dock_can_trade_with_route(route_id, data.building_id);
-    building_dock_set_can_trade_with_route(route_id, data.building_id, !can_trade);
+    multiplayer_call(MP_CALL_DOCK_SET_ROUTE, 4, data.building_id, building_get(data.building_id)->type,
+        route_id, !can_trade);
     window_invalidate();
 }
 
 static void storage_empty_all(const generic_button *button)
 {
-    int storage_id = building_get(data.building_id)->storage_id;
-    building_storage_toggle_empty_all(storage_id);
+    building *b = building_get(data.building_id);
+    if (!b->storage_id) {
+        return;
+    }
+    int is_emptying = building_storage_get(b->storage_id)->empty_all;
+    multiplayer_call(MP_CALL_STORAGE_SET_EMPTY_ALL, 3, data.building_id, b->type, !is_emptying);
     window_invalidate();
 }
 
 static void storage_toggle_all_states(int param1, int param2)
 {
-
-    int storage_id = building_get(data.building_id)->storage_id;
-    if (param1 == 0) {
-        building_storage_accept_all(storage_id);
-    } else {
-        building_storage_accept_none(storage_id);
-    }
+    building *b = building_get(data.building_id);
+    multiplayer_call(MP_CALL_STORAGE_SET_ALL_RESOURCES, 3, data.building_id, b->type, param1 == 0);
     window_invalidate();
 }
 
@@ -1769,9 +1835,8 @@ static void apply_policy_land(int selected_policy)
     if (selected_policy == NO_POLICY) {
         return;
     }
-    city_trade_policy_set(LAND_TRADE_POLICY, selected_policy);
-    sound_speech_play_file(land_trade_policy.wav_file);
-    city_finance_process_sundry(TRADE_POLICY_COST);
+    // The player pays and hears the announcement when the policy is taken up
+    multiplayer_call(MP_CALL_MONUMENT_SET_TRADE_POLICY, 2, LAND_TRADE_POLICY, selected_policy);
 }
 
 static void button_caravanserai_policy(const generic_button *button)
@@ -1877,9 +1942,7 @@ static void apply_policy_sea(int selected_policy)
     if (selected_policy == NO_POLICY) {
         return;
     }
-    city_trade_policy_set(SEA_TRADE_POLICY, selected_policy);
-    sound_speech_play_file(sea_trade_policy.wav_file);
-    city_finance_process_sundry(TRADE_POLICY_COST);
+    multiplayer_call(MP_CALL_MONUMENT_SET_TRADE_POLICY, 2, SEA_TRADE_POLICY, selected_policy);
 }
 
 static void button_lighthouse_policy(const generic_button *button)

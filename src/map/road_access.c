@@ -72,6 +72,10 @@ void map_update_granary_internal_roads(const building *b)
     map_tiles_update_area_roads(b->x, b->y, 5);
 }
 
+// Set while the screen only wants to know whether there is a road: the building itself must then stay as it is,
+// because what one player happens to look at may not change the city
+static int keep_buildings_unchanged;
+
 int map_has_road_access_warehouse(int x, int y, map_point *road)
 {
     building *warehouse = building_main(building_get(map_building_at(map_grid_offset(x, y))));
@@ -107,8 +111,10 @@ int map_has_road_access_warehouse(int x, int y, map_point *road)
     }
 
     if (has_road) {
-        warehouse->road_access_x = rx;
-        warehouse->road_access_y = ry;
+        if (!keep_buildings_unchanged) {
+            warehouse->road_access_x = rx;
+            warehouse->road_access_y = ry;
+        }
         if (road) {
             map_point_store_result(rx, ry, road);
         }
@@ -195,7 +201,7 @@ int map_has_road_access_granary(int x, int y, map_point *road)
     }
     if (rx >= 0 && ry >= 0) {
         building *b = building_get(map_building_at(map_grid_offset(x, y)));
-        if (b) {
+        if (b && !keep_buildings_unchanged) {
             b->road_access_x = rx;
             b->road_access_y = ry;
         }
@@ -205,6 +211,22 @@ int map_has_road_access_granary(int x, int y, map_point *road)
         return 1;
     }
     return 0;
+}
+
+int map_has_road_access_warehouse_for_display(int x, int y, map_point *road)
+{
+    keep_buildings_unchanged = 1;
+    int result = map_has_road_access_warehouse(x, y, road);
+    keep_buildings_unchanged = 0;
+    return result;
+}
+
+int map_has_road_access_granary_for_display(int x, int y, map_point *road)
+{
+    keep_buildings_unchanged = 1;
+    int result = map_has_road_access_granary(x, y, road);
+    keep_buildings_unchanged = 0;
+    return result;
 }
 
 int map_has_road_access_monument_construction(int x, int y, int size)

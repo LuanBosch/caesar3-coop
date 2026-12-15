@@ -16,6 +16,7 @@
 #include "core/log.h"
 #include "core/random.h"
 #include "empire/trade_prices.h"
+#include "multiplayer/players.h"
 #include "game/difficulty.h"
 #include "game/time.h"
 #include "figuretype/entertainer.h"
@@ -107,7 +108,8 @@ void city_finance_treasury_add_miscellaneous(int amount)
 
 int city_finance_out_of_money(void)
 {
-    return city_data.finance.treasury <= -5000;
+    // In a co-op game every player has a purse of their own, which can be empty while the city still has money
+    return city_data.finance.treasury <= -5000 || multiplayer_players_current_is_out_of_money();
 }
 
 int city_finance_tax_percentage(void)
@@ -278,6 +280,9 @@ static void collect_monthly_taxes(void)
     city_data.taxes.monthly.uncollected_patricians = 0;
     city_data.taxes.monthly.collected_patricians = 0;
 
+    // Co-op: what the taxed houses of every player owe
+    int taxed_by_owner[MULTIPLAYER_SEATS] = { 0 };
+
     for (int i = 0; i < MAX_HOUSE_LEVELS; i++) {
         city_data.population.at_level[i] = 0;
     }
@@ -302,6 +307,7 @@ static void collect_monthly_taxes(void)
                     city_data.taxes.monthly.collected_plebs += tax;
                 }
                 b->tax_income_or_storage += tax;
+                taxed_by_owner[multiplayer_players_owner_of(b)] += tax;
             } else {
                 if (is_patrician) {
                     city_data.taxes.untaxed_patricians += population;
@@ -332,6 +338,14 @@ static void collect_monthly_taxes(void)
         city_data.finance.tax_percentage);
 
     city_data.finance.treasury += collected_total;
+
+    // Co-op: the taxes of a house go to the player who owns it. What rounding leaves over is shared.
+    int taxed_total = city_data.taxes.monthly.collected_patricians + city_data.taxes.monthly.collected_plebs;
+    if (taxed_total > 0) {
+        for (int owner = 0; owner < MULTIPLAYER_SEATS; owner++) {
+            multiplayer_players_earmark(owner, (int) ((int64_t) collected_total * taxed_by_owner[owner] / taxed_total));
+        }
+    }
 
     int total_patricians = city_data.taxes.taxed_patricians + city_data.taxes.untaxed_patricians;
     int total_plebs = city_data.taxes.taxed_plebs + city_data.taxes.untaxed_plebs;
@@ -403,6 +417,9 @@ static void activate_monthly_tourism(void)
 {
     for (int i = 0; i < (int) ARRAY_SIZE(tourism_modifiers); i++) {
         building_type type = tourism_modifiers[i].type;
+        // Count the venues afresh every month. The counter used to keep growing for as long as the
+        // program ran, which made the result depend on what was played before the city was loaded.
+        tourism_modifiers[i].count = 0;
         for (building *b = building_first_of_type(type); b; b = b->next_of_type) {
             if (b->state != BUILDING_STATE_IN_USE || !b->num_workers) {
                 continue;

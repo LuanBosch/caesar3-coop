@@ -64,6 +64,13 @@ int game_time_advance_month(void);
  */
 void game_time_advance_year(void);
 
+/**
+ * Identifier of the current simulation tick. It goes up by one every tick and is the same on every
+ * computer that runs the same city, so the simulation must use it instead of the system clock
+ * whenever it needs to know "has this already been done in this tick?".
+ */
+unsigned int game_time_tick_id(void);
+
 int game_time_total_months(void);
 int game_time_total_years(void);
 

@@ -40,8 +40,11 @@
 #include "window/main_menu.h"
 #include "window/message_dialog.h"
 #include "window/mission_selection.h"
+#include "window/multiplayer_players.h"
 #include "window/plain_message_dialog.h"
 #include "window/popup_dialog.h"
+#include "multiplayer/players.h"
+#include "multiplayer/session.h"
 
 enum {
     INFO_NONE = 0,
@@ -64,6 +67,15 @@ typedef enum {
 
 #define PANEL_MARGIN 10
 #define DATE_FIELD_WIDTH 140
+
+// The menu bar as drawn outside a co-op game, see menu_bar_draw
+#define MENU_BAR_ITEMS 4
+#define MENU_BAR_MAX_WIDTH 340
+#define MENU_BAR_X_OFFSET 10
+#define MENU_BAR_TEXT_Y_OFFSET 6
+#define MENU_BAR_TEXT_HEIGHT 12
+#define MENU_BAR_MAX_SPACING 32
+#define MENU_BAR_MIN_COOP_SPACING 12
 
 static void menu_file_replay_map(int param);
 static void menu_file_load_game(int param);
@@ -155,6 +167,7 @@ static struct {
     top_menu_tooltip_range favor;
     top_menu_tooltip_range ratings;
     top_menu_tooltip_range health;
+    top_menu_tooltip_range coop; // the "Co-op" entry of the menu bar, only there in a co-op game
     unsigned char savings_on_right;
     int menu_end;
     int open_sub_menu;
@@ -176,6 +189,7 @@ static struct {
     int health;
     int s_width;
     widget_layout_case_t current_layout;
+    int coop;
 } drawn;
 
 static void clear_state(void)
@@ -516,7 +530,9 @@ static int draw_health_panel(int offset, int box_width, font_t font)
 
 static color_t get_savings_color_mask(void)
 {
-    city_emperor_calculate_gift_costs(); //update gift costs before checking affordability
+    if (!multiplayer_session_is_active()) { // in a co-op game the session does this once a game day
+        city_emperor_calculate_gift_costs(); //update gift costs before checking affordability
+    }
     if (city_emperor_can_send_gift(GIFT_LAVISH)) {
         return COLOR_FONT_GREEN;
     }
@@ -528,6 +544,40 @@ static color_t get_savings_color_mask(void)
     }
     // cant afford even the modest gift -> red
     return COLOR_FONT_RED;
+}
+
+// In a co-op game the menu bar gets one more entry, "Co-op", that opens the list of players.
+// The entries move closer together to make room for it, so everything to the right of the
+// menu bar stays where it is outside a co-op game.
+static int draw_menu_bar(void)
+{
+    data.coop.start = 0;
+    data.coop.end = 0;
+    if (!multiplayer_players_enabled()) {
+        return menu_bar_draw(menu, MENU_BAR_ITEMS, MENU_BAR_MAX_WIDTH);
+    }
+    int titles_width = 0;
+    for (int i = 0; i < MENU_BAR_ITEMS; i++) {
+        titles_width += lang_text_get_width(menu[i].text_group, 0, FONT_NORMAL_GREEN);
+    }
+    int coop_width = lang_text_get_width(CUSTOM_TRANSLATION, TR_MULTIPLAYER_TOP_MENU, FONT_NORMAL_GREEN);
+    int usual_spacing = calc_bound((MENU_BAR_MAX_WIDTH - titles_width - MENU_BAR_X_OFFSET) / (MENU_BAR_ITEMS - 1),
+        0, MENU_BAR_MAX_SPACING);
+    int spacing = (MENU_BAR_ITEMS * usual_spacing - coop_width) / (MENU_BAR_ITEMS + 1);
+    if (spacing < MENU_BAR_MIN_COOP_SPACING) {
+        spacing = MENU_BAR_MIN_COOP_SPACING;
+    }
+    int x = menu_bar_draw(menu, MENU_BAR_ITEMS, titles_width + MENU_BAR_X_OFFSET + (MENU_BAR_ITEMS - 1) * spacing);
+    data.coop.start = x;
+    x += lang_text_draw(CUSTOM_TRANSLATION, TR_MULTIPLAYER_TOP_MENU, x, MENU_BAR_TEXT_Y_OFFSET, FONT_NORMAL_GREEN);
+    data.coop.end = x;
+    return x + spacing;
+}
+
+static int is_mouse_on_coop_entry(int mouse_x, int mouse_y)
+{
+    return data.coop.end > data.coop.start && mouse_x >= data.coop.start && mouse_x < data.coop.end &&
+        mouse_y >= MENU_BAR_TEXT_Y_OFFSET && mouse_y < MENU_BAR_TEXT_Y_OFFSET + MENU_BAR_TEXT_HEIGHT;
 }
 
 char widget_top_menu_get_cosmetic_day_of_month(void)
@@ -562,9 +612,14 @@ char widget_top_menu_get_cosmetic_day_of_month(void)
 
 void widget_top_menu_draw(int force)
 {
+    // In a co-op game the player sees the money of their own purse instead of the whole treasury
+    int coop = multiplayer_players_enabled();
+    int treasury = multiplayer_players_local_money();
+
     // Skip redraw if nothing changed
     if (!force &&
-        drawn.treasury == city_finance_treasury() &&
+        drawn.coop == coop &&
+        drawn.treasury == treasury &&
         drawn.population == city_population() &&
         drawn.day == widget_top_menu_get_cosmetic_day_of_month() &&
         drawn.personal == city_emperor_personal_savings() &&
@@ -582,14 +637,13 @@ void widget_top_menu_draw(int force)
 
 
     refresh_background();
-    data.menu_end = menu_bar_draw(menu, 4, 340);
+    data.menu_end = draw_menu_bar();
     //calculate layout
     widget_layout_case_t layout = widget_top_menu_measure_layout(s_width - data.menu_end, FONT_NORMAL_PLAIN);
 
     font_t font = (layout == WIDGET_LAYOUT_NONE) ? FONT_NORMAL_GREEN : FONT_NORMAL_PLAIN;
     color_t pop_color = (layout == WIDGET_LAYOUT_NONE) ? COLOR_MASK_NONE : COLOR_WHITE;
     color_t date_color = (layout == WIDGET_LAYOUT_NONE) ? COLOR_MASK_NONE : COLOR_FONT_YELLOW;
-    int treasury = city_finance_treasury();
     color_t treasury_color = (treasury < 0) ? COLOR_FONT_RED : COLOR_WHITE;
 
 
@@ -667,6 +721,7 @@ void widget_top_menu_draw(int force)
     }
 
     // --- Cache current state ---
+    drawn.coop = coop;
     drawn.treasury = treasury;
     drawn.population = city_population();
     drawn.day = widget_top_menu_get_cosmetic_day_of_month();
@@ -752,6 +807,10 @@ static int handle_right_click(int type)
 
 static int handle_mouse_menu(const mouse *m)
 {
+    if (m->left.went_up && is_mouse_on_coop_entry(m->x, m->y)) {
+        window_multiplayer_players_show();
+        return 1;
+    }
     int menu_id = menu_bar_handle_mouse(m, menu, 4, &data.focus_menu_id);
     int top_menu_widget = get_info_id(m->x, m->y); //hack to get mouse position over widget
 
@@ -814,8 +873,15 @@ int widget_top_menu_get_tooltip_text(tooltip_context *c)
     if (data.focus_menu_id) {
         return 49 + data.focus_menu_id;
     }
+    if (is_mouse_on_coop_entry(c->mouse_x, c->mouse_y)) {
+        c->translation_key = TR_MULTIPLAYER_TOP_MENU_TOOLTIP;
+        return 0;
+    }
     int button_id = get_info_id(c->mouse_x, c->mouse_y);
     if (button_id) {
+        if (button_id == INFO_FUNDS && multiplayer_players_enabled()) {
+            c->precomposed_text = translation_for(TR_MULTIPLAYER_TOP_MENU_FUNDS_TOOLTIP);
+        }
         if (button_id == INFO_POPULATION) {
             if (scenario_criteria_population_enabled()) {
                 const uint8_t *original_tooltip = lang_get_string(68, 59 + INFO_POPULATION);

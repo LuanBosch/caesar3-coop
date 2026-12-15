@@ -318,6 +318,9 @@ void city_culture_save_state(buffer *buf)
 
 void city_culture_load_state(buffer *buf, int version)
 {
+    // Not saved: worked out again within a game day
+    coverage.tavern = 0;
+    coverage.arena = 0;
     // Yes, hospital is saved twice
     coverage.theater = buffer_read_i32(buf);
     coverage.amphitheater = buffer_read_i32(buf);

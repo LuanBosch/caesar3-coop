@@ -26,4 +26,10 @@ void map_point_store_result(int x, int y, map_point *point);
 
 void map_point_get_last_result(map_point *point);
 
+/**
+ * Puts back what this file keeps between ticks without saving it. Called when a city is loaded, so that
+ * every computer in a co-op game continues from the same values.
+ */
+void map_point_reset_last_result(void);
+
 #endif // MAP_POINT_H

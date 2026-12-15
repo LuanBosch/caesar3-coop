@@ -23,4 +23,23 @@ void building_rotation_remove_rotation(void);
 
 int building_rotation_type_has_rotations(building_type type);
 
+/**
+ * The rotation a player picked for the building they are placing
+ */
+typedef struct {
+    int rotation;
+    int extra_rotation;
+    int road_orientation;
+    int warning_id;
+} building_rotation_state;
+
+void building_rotation_get_state(building_rotation_state *state);
+void building_rotation_set_state(const building_rotation_state *state);
+
+/**
+ * Turns the building that is picked for construction the way it was in the given state.
+ * For use right after the building was picked again, for example after a city was loaded.
+ */
+void building_rotation_restore_state(const building_rotation_state *state);
+
 #endif // BUILDING_ROTATION_H

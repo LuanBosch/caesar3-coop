@@ -24,6 +24,7 @@
 #include "graphics/window.h"
 #include "input/input.h"
 #include "input/scroll.h"
+#include "multiplayer/call.h"
 #include "scenario/custom_messages.h"
 #include "scenario/property.h"
 #include "scenario/request.h"
@@ -139,12 +140,9 @@ static struct {
 static void button_dispatch_request(complex_button *button)
 {
     int request_id = button->parameters[0];
-    scenario_request_dispatch(request_id);
-    const scenario_request *req = scenario_request_get(request_id);
+    // Sending from the message always ends the stockpiling of the goods
+    multiplayer_call(MP_CALL_REQUEST_DISPATCH, 2, request_id, 0);
     complex_button_dispatch_request.is_hidden = 1;
-    if (city_resource_is_stockpiled(req->resource)) {
-        city_resource_toggle_stockpiled(req->resource);
-    }
     button_close(0, 0);
 }
 

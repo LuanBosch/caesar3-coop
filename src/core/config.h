@@ -144,6 +144,8 @@ typedef enum {
 
 typedef enum {
     CONFIG_STRING_UI_LANGUAGE_DIR,
+    CONFIG_STRING_MP_PLAYER_NAME,  // co-op: the name the player typed last time
+    CONFIG_STRING_MP_HOST_ADDRESS, // co-op: the address of the host the player joined last time
     CONFIG_STRING_MAX_ENTRIES
 } config_string_key;
 
@@ -160,6 +162,20 @@ int config_get(config_key key);
  * @param value Value to set
  */
 void config_set(config_key key, int value);
+
+/**
+ * Multiplayer: temporarily replaces a config value with the host's value.
+ * config_get returns the replacement until config_clear_overrides is called.
+ * The player's own value is untouched and is what gets saved to the config file.
+ * @param key Integer key
+ * @param value Value to use
+ */
+void config_set_override(config_key key, int value);
+
+/**
+ * Multiplayer: removes all temporary replacements set with config_set_override
+ */
+void config_clear_overrides(void);
 
 /**
  * Get a string config value

@@ -1,3 +1,6 @@
+#include "core/string.h"
+#include "city/warning.h"
+#include "multiplayer/session.h"
 #include "depot.h"
 
 #include "assets/assets.h"
@@ -64,6 +67,10 @@ static struct {
     unsigned char secondary_storages;
     unsigned char advanced_mode;
     resource_type target_resource_id;
+    unsigned int source_building_id;
+    unsigned int destination_building_id;
+    int source_is_usable;
+    int destination_is_usable;
     pixel_area window_area;
 } data;
 
@@ -243,15 +250,32 @@ static int total_storages(void)
     return data.available_storages + (data.advanced_mode ? data.secondary_storages : 0);
 }
 
+// The granary or warehouse of an order as the window shows it: 0 if that building is gone
+static unsigned int storage_to_show(unsigned int building_id)
+{
+    if (!building_id || building_id >= (unsigned int) building_count()) {
+        return 0;
+    }
+    const building *store = building_get(building_id);
+    if (!building_is_storage(store->type) || !store->storage_id ||
+        (store->state != BUILDING_STATE_IN_USE && store->state != BUILDING_STATE_CREATED &&
+        store->state != BUILDING_STATE_MOTHBALLED)) {
+        return 0;
+    }
+    return building_id;
+}
+
+// Works out what the window shows. This runs whenever the window is drawn, so it must not change the depot:
+// in a co-op game that would change the city on one computer only.
 static void calculate_available_storages(int building_id)
 {
     data.depot_building_id = building_id;
 
-    building *b = building_get(data.depot_building_id);
-    if (!b->data.depot.current_order.resource_type) {
-        b->data.depot.current_order.resource_type = RESOURCE_MIN_FOOD;
-    }
-    data.target_resource_id = b->data.depot.current_order.resource_type;
+    const building *b = building_get(data.depot_building_id);
+    const order *current_order = &b->data.depot.current_order;
+    // A depot from before orders started out with a resource is shown with the first food,
+    // which is what it gets with the first order the player gives it
+    data.target_resource_id = current_order->resource_type ? current_order->resource_type : RESOURCE_MIN_FOOD;
 
     data.available_storages = 0;
     data.secondary_storages = 0;
@@ -277,24 +301,21 @@ static void calculate_available_storages(int building_id)
                 data.secondary_storages++;  // advanced orders: allow inactive/non-used storages
             }
         }
-        if ((unsigned) b->data.depot.current_order.src_storage_id == store->id) {
-            building_storage_state src_state = building_storage_get_state(
-                building_get(b->data.depot.current_order.src_storage_id), b->data.depot.current_order.resource_type, 0);
+        if ((unsigned) current_order->src_storage_id == store->id) {
+            building_storage_state src_state = building_storage_get_state(store, data.target_resource_id, 0);
             has_valid_src = src_state != BUILDING_STORAGE_STATE_NOT_ACCEPTING ? 1 : 0;
         }
-        if ((unsigned) b->data.depot.current_order.dst_storage_id == store->id) {
-            building_storage_state dst_state = building_storage_get_state(
-                building_get(b->data.depot.current_order.dst_storage_id), b->data.depot.current_order.resource_type, 0);
+        if ((unsigned) current_order->dst_storage_id == store->id) {
+            building_storage_state dst_state = building_storage_get_state(store, data.target_resource_id, 0);
             has_valid_dst = dst_state != BUILDING_STORAGE_STATE_NOT_ACCEPTING ? 1 : 0;
         }
     }
-    if (!has_valid_src) {
-        b->data.depot.current_order.src_storage_id = 0;
-    }
-    if (!has_valid_dst) {
-        b->data.depot.current_order.dst_storage_id = 0;
-    }
-
+    // A source or destination that does not take the resource right now stays in the order and is shown
+    // in red, for the player to change or clear. Looking at the window used to take it out of the order.
+    data.source_building_id = storage_to_show(current_order->src_storage_id);
+    data.source_is_usable = has_valid_src;
+    data.destination_building_id = storage_to_show(current_order->dst_storage_id);
+    data.destination_is_usable = has_valid_dst;
 }
 
 void window_building_depot_init_main(int building_id)
@@ -456,10 +477,10 @@ void window_building_draw_depot(building_info_context *c)
 void window_building_draw_depot_foreground(building_info_context *c)
 {
     building *b = building_get(data.depot_building_id);
-    building *src = building_get(b->data.depot.current_order.src_storage_id);
-    building *dst = building_get(b->data.depot.current_order.dst_storage_id);
     setup_buttons_for_selected_depot();
     calculate_available_storages(data.depot_building_id);
+    building *src = building_get(data.source_building_id);
+    building *dst = building_get(data.destination_building_id);
     if (!c->has_road_access) {
         window_building_draw_description(c, 69, 25);
     } else if (b->num_workers <= 0) {
@@ -516,7 +537,7 @@ void window_building_draw_depot_foreground(building_info_context *c)
     if (src->storage_id) {
         text_draw_label_and_number_centered(lang_get_string(28, src->type),
             src->storage_id, "", x_offset + depot_order_buttons[1].x, y_offset + depot_order_buttons[1].y + 6,
-            depot_order_buttons[1].width, FONT_NORMAL_BLACK, 0);
+            depot_order_buttons[1].width, data.source_is_usable ? FONT_NORMAL_BLACK : FONT_NORMAL_RED, 0);
         button_border_draw(x_offset + depot_order_buttons[5].x, y_offset + depot_order_buttons[5].y,
             depot_order_buttons[5].width, depot_order_buttons[5].height, data.focus_button_id == 6);
         image_draw(assets_lookup_image_id(ASSET_CENTER_CAMERA_ON_BUILDING), x_offset + depot_order_buttons[5].x + 3,
@@ -542,7 +563,7 @@ void window_building_draw_depot_foreground(building_info_context *c)
     if (dst->storage_id) {
         text_draw_label_and_number_centered(lang_get_string(28, dst->type),
             dst->storage_id, "", x_offset + depot_order_buttons[2].x, y_offset + depot_order_buttons[2].y + 6,
-            depot_order_buttons[2].width, FONT_NORMAL_BLACK, 0);
+            depot_order_buttons[2].width, data.destination_is_usable ? FONT_NORMAL_BLACK : FONT_NORMAL_RED, 0);
         button_border_draw(x_offset + depot_order_buttons[6].x, y_offset + depot_order_buttons[6].y,
             depot_order_buttons[6].width, depot_order_buttons[6].height, data.focus_button_id == 7);
         image_draw(assets_lookup_image_id(ASSET_CENTER_CAMERA_ON_BUILDING), x_offset + depot_order_buttons[6].x + 3,
@@ -848,6 +869,12 @@ static void copy_settings(const generic_button *button)
 
 static void paste_settings(const generic_button *button)
 {
+    if (multiplayer_session_is_active()) {
+        // The copied settings exist on this computer only
+        city_warning_show_custom(string_from_ascii("Pasting building settings is not available in a co-op game."),
+            NEW_WARNING_SLOT);
+        return;
+    }
     building *b = building_get(data.depot_building_id);
     building_data_transfer_paste(b, 0);
     calculate_available_storages(data.depot_building_id);

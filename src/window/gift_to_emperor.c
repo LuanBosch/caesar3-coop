@@ -11,6 +11,7 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "input/input.h"
+#include "multiplayer/call_advisors.h"
 #include "window/advisors.h"
 
 static void button_set_gift(const generic_button *button);
@@ -26,10 +27,29 @@ static generic_button buttons[] = {
 };
 
 static unsigned int focus_button_id;
+// The gift the player has picked in this window. Nothing changes in the city until it is sent.
+static int selected_gift_size;
 
 static void init(void)
 {
-    city_emperor_init_selected_gift();
+    // Starts at the size of the gift that was sent last
+    selected_gift_size = city_emperor_selected_gift_size();
+    if (selected_gift_size < GIFT_MODEST || selected_gift_size > GIFT_LAVISH) {
+        selected_gift_size = GIFT_MODEST;
+    }
+}
+
+static int selected_gift(void)
+{
+    // The dearest gift up to the one that was picked that the savings still pay for:
+    // in a co-op game the savings, which all players share, may shrink while this window is open
+    if (selected_gift_size == GIFT_LAVISH && !city_emperor_can_send_gift(GIFT_LAVISH)) {
+        selected_gift_size = GIFT_GENEROUS;
+    }
+    if (selected_gift_size == GIFT_GENEROUS && !city_emperor_can_send_gift(GIFT_GENEROUS)) {
+        selected_gift_size = GIFT_MODEST;
+    }
+    return selected_gift_size;
 }
 
 static void draw_background(void)
@@ -52,7 +72,7 @@ static void draw_background(void)
 static void draw_foreground(void)
 {
     graphics_in_dialog();
-    int current_gift = city_emperor_selected_gift_size();
+    int current_gift = selected_gift();
     inner_panel_draw(112, 208, 28, 5);
 
     if (city_emperor_can_send_gift(GIFT_MODEST)) {
@@ -89,7 +109,7 @@ static void draw_foreground(void)
     }
     // can give at least one type
     if (city_emperor_can_send_gift(GIFT_MODEST)) {
-        lang_text_draw_centered(52, 66 + city_emperor_selected_gift_size(), 118, 341, 260, FONT_NORMAL_BLACK);
+        lang_text_draw_centered(52, 66 + current_gift, 118, 341, 260, FONT_NORMAL_BLACK);
         button_border_draw(118, 336, 260, 20, focus_button_id == 4);
     }
     button_border_draw(400, 336, 160, 20, focus_button_id == 5);
@@ -109,8 +129,9 @@ static void handle_input(const mouse *m, const hotkeys *h)
 
 static void button_set_gift(const generic_button *button)
 {
-    int gift_id = button->parameter1;
-    if (city_emperor_set_gift_size(gift_id - 1)) {
+    int size = button->parameter1 - 1;
+    if (city_emperor_can_send_gift(size)) {
+        selected_gift_size = size;
         window_invalidate();
     }
 }
@@ -118,7 +139,9 @@ static void button_set_gift(const generic_button *button)
 static void button_send_gift(const generic_button *button)
 {
     if (city_emperor_can_send_gift(GIFT_MODEST)) {
-        city_emperor_send_gift();
+        // The months since the last gift go along: if another player sends a gift
+        // in the same moment, Caesar gets one gift, not two
+        multiplayer_call(MP_CALL_GIFT_TO_EMPEROR, 2, selected_gift(), city_emperor_months_since_gift());
         window_advisors_show();
     }
 }

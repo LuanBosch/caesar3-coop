@@ -32,5 +32,7 @@
     <string>${MACOSX_BUNDLE_COPYRIGHT}</string>
     <key>NSHighResolutionCapable</key>
     <true/>
+    <key>NSLocalNetworkUsageDescription</key>
+    <string>The co-op game connects to the other players, who can be on your own network.</string>
 </dict>
 </plist>

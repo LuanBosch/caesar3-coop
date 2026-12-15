@@ -34,6 +34,7 @@
 #include "figure/trader.h"
 #include "figure/visited_buildings.h"
 #include "figuretype/animal.h"
+#include "figuretype/migrant.h"
 #include "figuretype/water.h"
 #include "game/animation.h"
 #include "game/campaign.h"
@@ -62,10 +63,16 @@
 #include "map/random.h"
 #include "map/road_network.h"
 #include "map/routing_terrain.h"
+#include "building/figure.h"
+#include "city/labor.h"
+#include "map/point.h"
+#include "map/routing.h"
 #include "map/soldier_strength.h"
 #include "map/sprite.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
+#include "multiplayer/players.h"
+#include "multiplayer/session.h"
 #include "platform/file_manager.h"
 #include "scenario/criteria.h"
 #include "scenario/custom_messages.h"
@@ -149,8 +156,19 @@ static void clear_scenario_data(void)
     map_random_init();
 }
 
+// Goes up every time a different city is loaded or started.
+// Multiplayer uses it to notice that the game in memory was replaced.
+static int load_generation;
+
+int game_file_load_generation(void)
+{
+    return load_generation;
+}
+
 static void initialize_scenario_data(const uint8_t *scenario_name)
 {
+    load_generation++;
+    multiplayer_players_reset();
     scenario_set_name(scenario_name);
     scenario_map_init();
 
@@ -279,8 +297,35 @@ static void check_backward_compatibility(void)
     }
 }
 
+// Co-op: a construction that is being dragged out has drawn its preview into the map, with a backup of
+// the map as it was. The preview has to come out while that backup still belongs to the map in memory.
+// Left for later, the backup of the old city would be written over the city that is being loaded.
+static void end_construction_drag_before_loading(void)
+{
+    if (multiplayer_session_is_active() && building_construction_in_progress()) {
+        building_construction_cancel();
+    }
+}
+
+static void reset_unsaved_state(void)
+{
+    // What the game keeps between ticks but does not save. A player who joins a co-op game gets the city
+    // as a saved game, so the host and everyone else start again from the same values here.
+    map_soldier_strength_clear();
+    map_point_reset_last_result();
+    map_routing_reset_fighting_status();
+    building_figure_reset_unsaved_state();
+    building_maintenance_reset_unsaved_state();
+    city_labor_reset_unsaved_state();
+    city_emperor_reset_unsaved_state();
+    city_victory_reset_unsaved_state();
+    figure_migrant_reset_unsaved_state();
+}
+
 static void initialize_saved_game(void)
 {
+    load_generation++;
+    reset_unsaved_state();
     load_empire_data(!game_campaign_is_original(), scenario_empire_id());
     if (resource_mapping_get_version() < RESOURCE_SEPARATE_FISH_AND_MEAT_VERSION) {
         empire_city_update_our_fish_and_meat_production();
@@ -391,6 +436,7 @@ int game_file_start_scenario_from_buffer(uint8_t *data, int length, int is_save_
     buffer_init(&buf, data, length);
     int mission = scenario_campaign_mission();
     int rank = scenario_campaign_rank();
+    end_construction_drag_before_loading();
     map_bookmarks_clear();
 
     if (is_save_game) {
@@ -463,6 +509,7 @@ int game_file_start_scenario_by_name(const uint8_t *scenario_name)
 
 int game_file_load_saved_game(const char *filename)
 {
+    end_construction_drag_before_loading();
     game_campaign_suspend();
     int result = game_file_io_read_saved_game(filename, 0);
     if (result != FILE_LOAD_SUCCESS) {
@@ -477,6 +524,26 @@ int game_file_load_saved_game(const char *filename)
     building_storage_reset_building_ids();
 
     sound_music_update(1);
+    return 1;
+}
+
+int game_file_load_saved_game_from_memory(uint8_t *data, size_t size)
+{
+    buffer buf;
+    buffer_init(&buf, data, size);
+    end_construction_drag_before_loading();
+    game_campaign_suspend();
+    int result = game_file_io_read_save_game_from_buffer(&buf);
+    if (result != FILE_LOAD_SUCCESS) {
+        game_campaign_restore();
+        return result;
+    }
+    if (!game_campaign_is_active()) {
+        game_campaign_clear();
+    }
+    check_backward_compatibility();
+    initialize_saved_game();
+    building_storage_reset_building_ids();
     return 1;
 }
 

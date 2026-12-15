@@ -20,6 +20,7 @@
 #include "graphics/panel.h"
 #include "graphics/text.h"
 #include "graphics/window.h"
+#include "multiplayer/call_buildings.h"
 #include "sound/speech.h"
 #include "translation/translation.h"
 #include "window/city.h"
@@ -670,23 +671,24 @@ void window_building_barracks_get_tooltip_priority(int *translation)
 
 static void button_return_to_fort(const generic_button *button)
 {
-    formation *m = formation_get(data.context_for_callback->formation_id);
+    int formation_id = data.context_for_callback->formation_id;
+    const formation *m = formation_get(formation_id);
     if (m->is_at_fort) {
-        formation_legion_return_to_position(m);
+        multiplayer_call(MP_CALL_LEGION_RETURN_TO_POSITION, 1, formation_id);
         window_city_show();
     } else if (!m->in_distant_battle) {
-        formation_legion_return_home(m);
+        multiplayer_call(MP_CALL_LEGION_RETURN_HOME, 1, formation_id);
         window_city_show();
     }
 }
 
 static void button_all_legions_return_to_fort(const generic_button *button)
 {
-    formation *m = formation_get(data.context_for_callback->formation_id);
+    const formation *m = formation_get(data.context_for_callback->formation_id);
     if (m->is_at_fort) {
-        formation_legion_return_to_position_all();
+        multiplayer_call(MP_CALL_ALL_LEGIONS_RETURN_TO_POSITION, 0);
     } else {
-        formation_legion_return_home_all();
+        multiplayer_call(MP_CALL_ALL_LEGIONS_RETURN_HOME, 0);
     }
     window_city_show();
 }
@@ -694,7 +696,7 @@ static void button_all_legions_return_to_fort(const generic_button *button)
 static void button_layout(const generic_button *button)
 {
     int index = button->parameter1;
-    formation *m = formation_get(data.context_for_callback->formation_id);
+    const formation *m = formation_get(data.context_for_callback->formation_id);
     if (m->in_distant_battle) {
         return;
     }
@@ -723,7 +725,7 @@ static void button_layout(const generic_button *button)
             case 4: new_layout = FORMATION_MOP_UP; break;
         }
     }
-    formation_legion_change_layout(m, new_layout);
+    multiplayer_call(MP_CALL_LEGION_SET_LAYOUT, 2, data.context_for_callback->formation_id, new_layout);
     switch (index) {
         case 0: sound_speech_play_file("wavs/cohort1.wav"); break;
         case 1: sound_speech_play_file("wavs/cohort2.wav"); break;
@@ -737,14 +739,15 @@ static void button_layout(const generic_button *button)
 static void button_priority(const generic_button *button)
 {
     int index = button->parameter1;
-    building *barracks = building_get(data.building_id);
-    building_barracks_set_priority(barracks, index);
+    const building *barracks = building_get(data.building_id);
+    multiplayer_call(MP_CALL_BARRACKS_SET_PRIORITY, 3, data.building_id, barracks->type, index);
 }
 
 static void button_delivery(const generic_button *button)
 {
-    building *barracks = building_get(data.building_id);
-    building_barracks_toggle_delivery(barracks);
+    const building *barracks = building_get(data.building_id);
+    multiplayer_call(MP_CALL_BARRACKS_SET_WEAPONS_DELIVERY, 3, data.building_id, barracks->type,
+        !barracks->accepted_goods[RESOURCE_WEAPONS]);
 }
 
 void window_building_draw_watchtower(building_info_context *c)

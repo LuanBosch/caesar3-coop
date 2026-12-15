@@ -44,4 +44,31 @@ color_t building_construction_clear_color(void);
  */
 int building_construction_repair_land(int measure_only, int x_start, int y_start, int x_end, int y_end, int *buildings_count);
 
+/**
+ * Co-op: asks the player what clearing this area needs to know (delete the fort, the bridge, the monument?)
+ * without clearing anything. Calls on_answer with the answers: 1 yes, -1 no, 0 not asked.
+ * It is called at once when there is nothing to ask.
+ */
+void building_construction_clear_land_ask(int x_start, int y_start, int x_end, int y_end,
+    void (*on_answer)(int fort, int bridge, int monument));
+
+/**
+ * Co-op: clears the area with the answers that the player who gave the order chose. Asks nothing.
+ * @return Number of items cleared
+ */
+unsigned int building_construction_clear_land_answered(int x_start, int y_start, int x_end, int y_end,
+    int fort, int bridge, int monument);
+
+/**
+ * Co-op: asks the player whether to repair the buildings in the area for the price shown, without repairing.
+ * Calls on_accept when the player agrees. Does nothing when there is nothing to repair.
+ */
+void building_construction_repair_land_ask(int x_start, int y_start, int x_end, int y_end, void (*on_accept)(void));
+
+/**
+ * Co-op: repairs the buildings in the area. Asks nothing.
+ * @return The cost of the repairs
+ */
+int building_construction_repair_land_answered(int x_start, int y_start, int x_end, int y_end);
+
 #endif // BUILDING_CONSTRUCTION_CLEAR_H

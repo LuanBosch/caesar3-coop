@@ -7,6 +7,7 @@
 #include "city/message.h"
 #include "core/config.h"
 #include "game/time.h"
+#include "multiplayer/session.h"
 #include "scenario/criteria.h"
 #include "scenario/property.h"
 #include "sound/music.h"
@@ -24,6 +25,7 @@ void city_victory_reset(void)
 {
     data.state = VICTORY_STATE_NONE;
     data.force_win = 0;
+    data.force_lose = 0;
 }
 
 void city_victory_force_win(void)
@@ -136,9 +138,13 @@ void city_victory_check(void)
     }
     if (data.state != VICTORY_STATE_NONE) {
         building_construction_clear_type();
+        // Co-op: what comes after a mission is for the host to choose. The players who joined see
+        // none of these screens: their city stands still until the host's choice arrives.
         if (data.state == VICTORY_STATE_LOST) {
             if (city_data.mission.fired_message_shown) {
-                window_mission_end_show_fired();
+                if (multiplayer_session_on_mission_end(0)) {
+                    window_mission_end_show_fired();
+                }
                 data.force_lose = 0;
             } else {
                 city_data.mission.fired_message_shown = 1;
@@ -146,14 +152,19 @@ void city_victory_check(void)
             }
             data.force_win = 0;
         } else if (data.state == VICTORY_STATE_WON) {
+            int show_screens = multiplayer_session_on_mission_end(1);
             sound_music_stop();
             if (city_data.mission.victory_message_shown) {
-                window_mission_end_show_won();
+                if (show_screens) {
+                    window_mission_end_show_won();
+                }
                 data.force_win = 0;
             } else {
                 city_data.mission.victory_message_shown = 1;
                 sound_speech_play_file("wavs/fanfare_nu2.wav");
-                window_victory_dialog_show();
+                if (show_screens) {
+                    window_victory_dialog_show();
+                }
             }
             data.force_lose = 0;
         }
@@ -178,6 +189,11 @@ void city_victory_continue_governing(int months)
     city_finance_update_salary();
 }
 
+void city_victory_show_dialog_again(void)
+{
+    city_data.mission.victory_message_shown = 0;
+}
+
 void city_victory_stop_governing(void)
 {
     city_data.mission.has_won = 0;
@@ -188,4 +204,10 @@ void city_victory_stop_governing(void)
 int city_victory_has_won(void)
 {
     return city_data.mission.has_won;
+}
+
+void city_victory_reset_unsaved_state(void)
+{
+    data.force_win = 0;
+    data.force_lose = 0;
 }

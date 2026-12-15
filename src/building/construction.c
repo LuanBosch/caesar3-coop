@@ -21,6 +21,7 @@
 #include "city/warning.h"
 #include "core/calc.h"
 #include "core/config.h"
+#include "core/string.h"
 #include "core/image.h"
 #include "figure/formation.h"
 #include "game/undo.h"
@@ -40,8 +41,13 @@
 #include "map/tiles.h"
 #include "map/water.h"
 #include "map/water_supply.h"
+#include "multiplayer/command.h"
+#include "multiplayer/session.h"
+#include "multiplayer/players.h"
 #include "scenario/allowed_building.h"
 #include "scenario/map.h"
+
+#include <string.h>
 
 #define MAX_CYCLE_SIZE 10
 
@@ -86,6 +92,12 @@ static struct {
 } data;
 
 static int last_items_cleared;
+
+// Co-op: the order that is being carried out right now, and whether it got to the end
+static const building_construction_order *executing_order;
+static int placement_completed;
+
+static void start_at_start_tile(void);
 
 static const int FORT_X_OFFSET[4][4] = { {3,4,4,3},{-1,0,0,-1},{-4,-3,-3,4},{0,1,1,0} };
 static const int FORT_Y_OFFSET[4][4] = { {-1,-1,0,0},{-4,-4,-3,-3},{0,0,1,1},{3,3,4,4} };
@@ -419,8 +431,12 @@ static int place_wall(int x_start, int y_start, int x_end, int y_end, int measur
             }
         }
     }
-    map_routing_update_land();
-    map_routing_update_walls();
+    if (!measure_only || !multiplayer_session_is_active()) {
+        // In a co-op game a preview stays out of the grids that say where walkers can go:
+        // those are not saved, and the other players never see this preview
+        map_routing_update_land();
+        map_routing_update_walls();
+    }
     map_tiles_update_all_walls();
     return items_placed;
 }
@@ -649,8 +665,25 @@ int building_construction_can_rotate(void)
     return building_rotation_type_has_rotations(data.type);
 }
 
+// Multiplayer: a construction that is being dragged out has drawn its preview into the map. Whoever
+// drops the drag without ending it, by picking another building or opening a window, has to take
+// the preview out again, or it stays in this player's city only.
+static void take_preview_out_of_the_map(void)
+{
+    if (!data.in_progress || !multiplayer_session_is_active()) {
+        return;
+    }
+    map_property_clear_constructing_and_deleted();
+    if (building_construction_is_updatable()) {
+        game_undo_restore_building_state();
+        game_undo_restore_map(1);
+    }
+    data.in_progress = 0;
+}
+
 void building_construction_set_type(building_type type, int setup_rotation)
 {
+    take_preview_out_of_the_map();
     if (type != data.type) {
         building_rotation_remove_rotation();
     }
@@ -709,6 +742,7 @@ void building_construction_set_type(building_type type, int setup_rotation)
 
 void building_construction_clear_type(void)
 {
+    take_preview_out_of_the_map();
     data.cost_preview = 0;
     data.type = BUILDING_NONE;
     data.in_progress = 0;
@@ -761,7 +795,11 @@ void building_construction_start(int x, int y, int grid_offset)
     data.start.grid_offset = grid_offset;
     data.start.x = data.end.x = x;
     data.start.y = data.end.y = y;
+    start_at_start_tile();
+}
 
+static void start_at_start_tile(void)
+{
     if (game_undo_start_build(data.type)) {
         data.in_progress = 1;
         int can_start = 1;
@@ -1122,6 +1160,16 @@ void building_construction_update(int x, int y, int grid_offset)
     data.cost_preview = current_cost;
 }
 
+static void cycle_to_next_building(void)
+{
+    if (building_construction_type_can_cycle(data.type) &&
+        building_construction_is_auto_cycling(auto_cycle_group_for_type(data.type))) {
+        for (int i = 0; i < building_construction_type_cycle_steps(data.type); i++) {
+            building_rotation_rotate_forward();
+        }
+    }
+}
+
 figure_type building_construction_nearby_enemy_type(grid_slice *slice)
 {
     if (!slice || slice->size == 0) {
@@ -1188,6 +1236,7 @@ static unsigned int remove_aqueduct_tiles_for_reservoir(int x, int y)
 
 void building_construction_place(void)
 {
+    placement_completed = 0;
     data.cost_preview = 0;
     data.in_progress = 0;
     int x_start = data.start.x;
@@ -1207,7 +1256,13 @@ void building_construction_place(void)
         } else {
             // For all other buildings or if we already have 5+ wells
             map_property_clear_constructing_and_deleted();
-            city_warning_show(WARNING_OUT_OF_MONEY, NEW_WARNING_SLOT);
+            if (multiplayer_players_enabled() && city_finance_treasury() > -5000) {
+                // The city still has money, it is this player's own purse that is empty
+                city_warning_show_custom(string_from_ascii(
+                    "Your own purse is empty. Another player can give you money (Co-op menu)."), NEW_WARNING_SLOT);
+            } else {
+                city_warning_show(WARNING_OUT_OF_MONEY, NEW_WARNING_SLOT);
+            }
             return;
         }
     }
@@ -1247,14 +1302,26 @@ void building_construction_place(void)
         // the previous cost is deducted from treasury and if user chooses 'no', they still pay for removal.
         // If we don't do it this way, the user doesn't pay for the removal at all since we don't come back
         // here when the user says yes.
-        int items_placed = building_construction_clear_land(x_start, y_start, x_end, y_end);
-        if (items_placed == BUILDING_CONSTRUCTION_CLEAR_LAND_INTERRUPTED) {
-            items_placed = last_items_cleared;
+        int items_placed;
+        if (executing_order) {
+            // Co-op: the player who gave the order has already answered the questions about forts,
+            // bridges and monuments
+            items_placed = building_construction_clear_land_answered(x_start, y_start, x_end, y_end,
+                executing_order->confirm_fort, executing_order->confirm_bridge, executing_order->confirm_monument);
+        } else {
+            items_placed = building_construction_clear_land(x_start, y_start, x_end, y_end);
+            if (items_placed == BUILDING_CONSTRUCTION_CLEAR_LAND_INTERRUPTED) {
+                items_placed = last_items_cleared;
+            }
         }
         placement_cost *= items_placed;
         map_property_clear_constructing_and_deleted();
     } else if (type == BUILDING_REPAIR_LAND) {
-        building_construction_repair_land(0, data.start.x, data.start.y, x_end, y_end, &repaired_buildings);
+        if (executing_order) {
+            building_construction_repair_land_answered(data.start.x, data.start.y, x_end, y_end);
+        } else {
+            building_construction_repair_land(0, data.start.x, data.start.y, x_end, y_end, &repaired_buildings);
+        }
         //cost processed inside the repair land function
         map_property_clear_constructing_and_deleted();
     } else if (type == BUILDING_WALL) {
@@ -1377,12 +1444,10 @@ void building_construction_place(void)
         return;
     }
 
-    if (building_construction_type_can_cycle(data.type) &&
-        building_construction_is_auto_cycling(auto_cycle_group_for_type(data.type))) {
-        for (int i = 0; i < building_construction_type_cycle_steps(data.type); i++) {
-            building_rotation_rotate_forward();
-        }
+    if (!executing_order) {
+        cycle_to_next_building();
     }
+    placement_completed = 1;
     formation_move_herds_away(x_end, y_end);
     city_finance_process_construction(placement_cost);
     building_construction_auto_clear_finalize();
@@ -1462,4 +1527,149 @@ void building_construction_reset_draw_as_constructing(void)
 int building_construction_draw_as_constructing(void)
 {
     return data.draw_as_constructing;
+}
+
+// --- co-op: building goes through build orders ---
+
+static building_construction_order pending_order;
+static grid_slice bridge_blocking_tiles;
+
+static void send_pending_order(void)
+{
+    multiplayer_command_issue_build(&pending_order);
+}
+
+static void send_pending_clear_order(int fort, int bridge, int monument)
+{
+    pending_order.confirm_fort = fort;
+    pending_order.confirm_bridge = bridge;
+    pending_order.confirm_monument = monument;
+    send_pending_order();
+}
+
+void building_construction_submit(void)
+{
+    building_construction_order *order = &pending_order;
+    memset(order, 0, sizeof(building_construction_order));
+    order->type = data.type;
+    order->x_start = data.start.x;
+    order->y_start = data.start.y;
+    order->x_end = data.end.x;
+    order->y_end = data.end.y;
+    building_rotation_state rotation;
+    building_rotation_get_state(&rotation);
+    order->rotation = rotation.rotation;
+    order->extra_rotation = rotation.extra_rotation;
+    order->road_orientation = rotation.road_orientation;
+    order->view_orientation = city_view_orientation();
+
+    // The preview goes off the map again. The city itself only changes when the order is carried out,
+    // which happens at the same simulation tick on every computer.
+    map_property_clear_constructing_and_deleted();
+    if (data.in_progress && building_construction_is_updatable()) {
+        game_undo_restore_building_state();
+        game_undo_restore_map(1);
+    }
+    data.in_progress = 0;
+    data.cost_preview = 0;
+
+    if (order->type == BUILDING_NONE) {
+        return;
+    }
+    if (order->type == BUILDING_CLEAR_LAND) {
+        building_construction_clear_land_ask(order->x_start, order->y_start, order->x_end, order->y_end,
+            send_pending_clear_order);
+    } else if (order->type == BUILDING_REPAIR_LAND) {
+        building_construction_repair_land_ask(order->x_start, order->y_start, order->x_end, order->y_end,
+            send_pending_order);
+    } else {
+        send_pending_order();
+    }
+}
+
+int building_construction_order_is_well_formed(const building_construction_order *order)
+{
+    // The values the game itself can produce. They are used as indexes into fixed tables further on
+    // (the offsets of a fort's parade ground, for one), so nothing else may get that far.
+    return order->type > BUILDING_NONE && order->type < BUILDING_TYPE_MAX &&
+        order->rotation >= 0 && order->rotation <= 3 &&
+        order->extra_rotation >= 0 && order->extra_rotation < 64 &&
+        order->road_orientation >= 0 && order->road_orientation <= 2 &&
+        order->view_orientation >= 0 && order->view_orientation <= 6 && order->view_orientation % 2 == 0 &&
+        order->confirm_fort >= -1 && order->confirm_fort <= 1 &&
+        order->confirm_bridge >= -1 && order->confirm_bridge <= 1 &&
+        order->confirm_monument >= -1 && order->confirm_monument <= 1;
+}
+
+int building_construction_execute_order(const building_construction_order *order, int by_local_player)
+{
+    if (!building_construction_order_is_well_formed(order) ||
+        !map_grid_is_inside(order->x_start, order->y_start, 1) ||
+        !map_grid_is_inside(order->x_end, order->y_end, 1)) {
+        return 0;
+    }
+    if (order->view_orientation != city_view_orientation()) {
+        // Someone turned the map between the click and now. That moves the corner a building is placed from,
+        // so the building would end up next to where the player pointed.
+        if (by_local_player) {
+            city_warning_show_custom(string_from_ascii("The map was turned. Please build that again."),
+                NEW_WARNING_SLOT);
+        }
+        return 0;
+    }
+
+    // The player at this computer may be choosing or turning a building of their own: that must survive
+    uint8_t saved_data[sizeof(data)];
+    memcpy(saved_data, &data, sizeof(data));
+    int saved_last_items_cleared = last_items_cleared;
+    building_rotation_state saved_rotation;
+    building_rotation_get_state(&saved_rotation);
+
+    // Select the building of the order, in the rotation of the order, without showing anything on screen
+    city_warning_set_suppressed(1);
+    building_rotation_state rotation;
+    rotation.rotation = order->rotation;
+    rotation.extra_rotation = order->extra_rotation;
+    rotation.road_orientation = order->road_orientation;
+    rotation.warning_id = 0;
+    building_rotation_set_state(&rotation);
+    building_construction_set_type(order->type, 0);
+    data.type = order->type;
+    building_rotation_set_state(&rotation);
+    city_warning_set_suppressed(!by_local_player);
+
+    data.start.x = order->x_start;
+    data.start.y = order->y_start;
+    data.start.grid_offset = map_grid_offset(order->x_start, order->y_start);
+    data.end.x = order->x_end;
+    data.end.y = order->y_end;
+    data.end.grid_offset = map_grid_offset(order->x_end, order->y_end);
+
+    // The same steps as a player who presses the mouse button, drags and lets go
+    int completed = 0;
+    start_at_start_tile();
+    if (data.in_progress) {
+        if (building_type_is_bridge(order->type)) {
+            int length, direction;
+            bridge_blocking_tiles.size = 0;
+            map_bridge_calculate_length_direction(order->x_end, order->y_end, &length, &direction,
+                &bridge_blocking_tiles);
+        }
+        building_construction_update(0, 0, 0);
+        executing_order = order;
+        building_construction_place();
+        executing_order = 0;
+        completed = placement_completed;
+    }
+    map_property_clear_constructing_and_deleted();
+    game_undo_disable();
+    city_warning_set_suppressed(0);
+
+    memcpy(&data, saved_data, sizeof(data));
+    last_items_cleared = saved_last_items_cleared;
+    building_rotation_set_state(&saved_rotation);
+    if (completed && by_local_player && data.type == order->type) {
+        cycle_to_next_building();
+    }
+    return completed;
 }

@@ -19,6 +19,8 @@
 #include "map/point.h"
 #include "map/random.h"
 #include "map/terrain.h"
+#include "multiplayer/command.h"
+#include "multiplayer/session.h"
 #include "scenario/map.h"
 #include "scenario/property.h"
 
@@ -280,13 +282,20 @@ void figure_animal_try_nudge_at(int building_center_tile_grid_offset, int animal
     figure *f = figure_get(figure_id);
     if ((f->type == FIGURE_SHEEP || f->type == FIGURE_ZEBRA) 
         && f->action_state == FIGURE_ACTION_196_HERD_ANIMAL_AT_REST) {
+        if (multiplayer_session_is_active() && multiplayer_command_current_player() < 0) {
+            // Asked for by the screen of one player, while they hold a building over the animal:
+            // the animal has to step aside in everybody's city at the same moment
+            multiplayer_command_issue_animal_nudge(building_center_tile_grid_offset, animal_tile_offset,
+                building_size);
+            return;
+        }
         const int num_tiles = building_size * 4;
         const int *tile_deltas = map_grid_adjacent_offsets(building_size);
         const int random_value = map_random_get(animal_tile_offset);
         for (int i = 0; i < num_tiles; i++) {
             int current_tile_delta = tile_deltas[(random_value + i) % num_tiles];
             int target_grid_offset = building_center_tile_grid_offset + current_tile_delta;
-            if (terrain_blocked_for_animals(target_grid_offset)) {
+            if (!map_grid_is_valid_offset(target_grid_offset) || terrain_blocked_for_animals(target_grid_offset)) {
                 continue;
             }
             f->action_state = FIGURE_ACTION_197_HERD_ANIMAL_MOVING;

@@ -72,6 +72,11 @@ void game_time_advance_year(void)
     ++data.year;
 }
 
+unsigned int game_time_tick_id(void)
+{
+    return (unsigned int) data.total_days * GAME_TIME_TICKS_PER_DAY + (unsigned int) data.tick + 1;
+}
+
 int game_time_total_months(void)
 {
     return data.total_days / GAME_TIME_DAYS_PER_MONTH;

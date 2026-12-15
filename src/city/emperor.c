@@ -434,3 +434,8 @@ void city_emperor_decrement_personal_savings(int amount)
 {
     city_data.emperor.personal_savings -= calc_bound(amount, 0, city_data.emperor.personal_savings - city_data.games.bet_amount);
 }
+
+void city_emperor_reset_unsaved_state(void)
+{
+    cheated_invasion = 0;
+}

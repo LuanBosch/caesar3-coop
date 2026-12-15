@@ -27,6 +27,14 @@ static generic_button rating_buttons[] = {
 };
 
 static unsigned int focus_button_id;
+// Which rating the player is reading about is not part of the city: in a co-op game every player picks their own
+static selected_rating own_selected_rating = SELECTED_RATING_NONE;
+
+static selected_rating shown_rating(void)
+{
+    // Until the player picks one, the rating that was selected when the city was saved
+    return own_selected_rating != SELECTED_RATING_NONE ? own_selected_rating : city_rating_selected();
+}
 
 void draw_rating_column(int x_offset, int y_offset, int value, int has_reached)
 {
@@ -112,7 +120,7 @@ static int draw_background(void)
 
     // bottom info box
     inner_panel_draw(64, 356, 32, 4);
-    switch (city_rating_selected()) {
+    switch (shown_rating()) {
         case SELECTED_RATING_CULTURE:
             lang_text_draw(53, 1, 72, 359, FONT_NORMAL_WHITE);
             if (culture <= 90) {
@@ -182,8 +190,7 @@ static int handle_mouse(const mouse *m)
 
 static void button_rating(const generic_button *button)
 {
-    int rating = button->parameter1;
-    city_rating_select(rating);
+    own_selected_rating = button->parameter1;
     window_invalidate();
 }
 

@@ -9,6 +9,7 @@
 #include "map/building.h"
 #include "map/grid.h"
 #include "map/image.h"
+#include "game/file_io.h"
 
 #define TYPE_DATA_ORIGINAL_BUFFER_SIZE 42
 #define TYPE_DATA_CURRENT_BUFFER_SIZE 26
@@ -71,7 +72,8 @@ static void write_type_data(buffer *buf, const building *b)
         buffer_write_u8(buf, b->data.house.health);
         buffer_write_u8(buf, b->data.house.num_gods);
         buffer_write_u8(buf, b->data.house.devolve_delay);
-        buffer_write_u16(buf, b->data.house.evolve_text_id);
+        // Which text the house window shows: the window of one player may have updated it
+        buffer_write_u16(buf, game_file_io_is_comparing() ? 0 : b->data.house.evolve_text_id);
         // has to be u16 since custom translation keys are stored in there too
     } else if (b->type == BUILDING_CARAVANSERAI || b->type == BUILDING_LARGE_TEMPLE_CERES ||
         b->type == BUILDING_LARGE_TEMPLE_VENUS) {
@@ -235,8 +237,9 @@ void building_state_save_to_buffer(buffer *buf, const building *b)
     buffer_write_u8(buf, b->sickness_level);
     buffer_write_u8(buf, b->sickness_duration);
     buffer_write_u8(buf, b->sickness_doctor_cure);
-    buffer_write_u8(buf, b->fumigation_frame);
-    buffer_write_u8(buf, b->fumigation_direction);
+    // The drawing code animates these two, so they differ between computers that show the same city
+    buffer_write_u8(buf, game_file_io_is_comparing() ? 0 : b->fumigation_frame);
+    buffer_write_u8(buf, game_file_io_is_comparing() ? 0 : b->fumigation_direction);
 
     // extra resources
     for (int i = 0; i < RESOURCE_MAX; i++) {

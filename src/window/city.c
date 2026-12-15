@@ -38,6 +38,8 @@
 #include "map/grid.h"
 #include "map/property.h"
 #include "map/terrain.h"
+#include "multiplayer/session.h"
+#include "multiplayer/call.h"
 #include "scenario/allowed_building.h"
 #include "scenario/criteria.h"
 #include "scenario/custom_variable.h"
@@ -57,7 +59,6 @@
 #define TOPLEFT_MESSAGES_X 5
 #define TOPLEFT_MESSAGES_Y_SPACING 24
 
-static int mothball_warning_id;
 static int time_left_label_shown;
 
 
@@ -811,6 +812,11 @@ static void handle_hotkeys(const hotkeys *h)
         }
         return;
     }
+    if (h->quickload && multiplayer_session_role() == MULTIPLAYER_ROLE_CLIENT) {
+        city_warning_show_custom(string_from_ascii("Only the host can load a game. The host's city is the one everybody plays."),
+            NEW_WARNING_SLOT);
+        return;
+    }
     if (h->quickload) {
         int result = game_file_quickload();
         if (result == FILE_LOAD_SUCCESS) {
@@ -847,12 +853,9 @@ static void handle_hotkeys(const hotkeys *h)
         int building_id = map_building_at(widget_city_current_grid_offset());
         building *b = building_main(building_get(building_id));
         if (building_id && model_get_building(b->type)->laborers) {
-            building_mothball_toggle(b);
-            if (b->state == BUILDING_STATE_IN_USE) {
-                mothball_warning_id = city_warning_show(WARNING_DATA_MOTHBALL_OFF, mothball_warning_id);
-            } else if (b->state == BUILDING_STATE_MOTHBALLED) {
-                mothball_warning_id = city_warning_show(WARNING_DATA_MOTHBALL_ON, mothball_warning_id);
-            }
+            // The line that says what happened is shown when the order is carried out
+            multiplayer_call(MP_CALL_BUILDING_SET_MOTHBALLED, 3, (int) b->id, (int) b->type,
+                b->state == BUILDING_STATE_MOTHBALLED ? 0 : 1);
         }
     }
     if (h->storage_order) {
@@ -882,7 +885,10 @@ static void handle_hotkeys(const hotkeys *h)
             building_data_transfer_copy(b, 0);
         }
     }
-    if (h->paste_building_settings) {
+    if (h->paste_building_settings && multiplayer_session_is_active()) {
+        city_warning_show_custom(string_from_ascii("Pasting building settings is not available in a co-op game."),
+            NEW_WARNING_SLOT);
+    } else if (h->paste_building_settings) {
         int building_id = map_building_at(widget_city_current_grid_offset());
         if (building_id) {
             building *b = building_main(building_get(building_id));

@@ -1,0 +1,183 @@
+#ifndef MULTIPLAYER_PLAYERS_H
+#define MULTIPLAYER_PLAYERS_H
+
+#include "building/building.h"
+#include "core/buffer.h"
+#include "figure/formation.h"
+
+/**
+ * @file
+ * The players of a co-op city and their money.
+ *
+ * A city has four seats. Seat 0 is the host's, seats 1 to 3 belong to the players who join. A seat
+ * remembers the name of its player, so somebody who comes back another day gets the same seat again.
+ * All of this is part of the city: it is saved with it and every computer holds the same values.
+ *
+ * Every seat has a purse. The purses always add up to the city's treasury:
+ * - what a player's own order costs or earns (building, clearing, a festival) goes to that player's purse;
+ * - everything the city earns or pays by itself (taxes, wages, trade, tribute) is shared equally
+ *   by the players who are in the game at that moment.
+ * The treasury itself is left alone, so everything else in the game works as before.
+ * Outside a co-op game the purses are not used.
+ *
+ * Every player also has a town of their own: the buildings that player had built. Only that player
+ * can demolish them or change their settings, and a legion takes orders from the player who built its
+ * fort. While a player is away from the game, the others look after that town and may do both.
+ * The taxes of a house go to the purse of the player who owns it.
+ */
+
+#define MULTIPLAYER_SEATS 4
+#define MULTIPLAYER_SEAT_NAME_MAX 24
+
+typedef struct {
+    int in_use;  /**< Somebody has played from this seat in this city */
+    int present; /**< That player is in the game right now */
+    int purse;   /**< Denarii */
+    char name[MULTIPLAYER_SEAT_NAME_MAX];
+} multiplayer_player_info;
+
+// --- for screens ---
+
+/**
+ * Whether purses are in use: only in a co-op game
+ */
+int multiplayer_players_enabled(void);
+
+/**
+ * @param player 0 to MULTIPLAYER_SEATS - 1
+ * @return The seat; an empty one for a number out of range
+ */
+const multiplayer_player_info *multiplayer_players_get(int player);
+
+/**
+ * Seat of the player at this computer
+ */
+int multiplayer_players_local(void);
+
+/**
+ * Money the player at this computer can spend: the own purse in a co-op game, otherwise the treasury
+ */
+int multiplayer_players_local_money(void);
+
+/**
+ * Number of seats whose player is in the game right now
+ */
+int multiplayer_players_num_present(void);
+
+/**
+ * The local player gives denarii to another player. Nothing happens if the purse does not hold that much.
+ */
+void multiplayer_players_give_money(int to_player, int amount);
+
+// --- the players' own towns ---
+
+/**
+ * The player a building belongs to: the one who had it built. Everything that was there before the
+ * players came, and everything built in a game for one, belongs to the host.
+ * @return Seat, 0 to MULTIPLAYER_SEATS - 1
+ */
+int multiplayer_players_owner_of(building *b);
+
+/**
+ * Whether a building belongs to a player at all. Ruins, the buildings of the natives and the walls and
+ * aqueducts of the map belong to nobody.
+ */
+int multiplayer_players_has_owner(building *b);
+
+/**
+ * Whether the player who is deciding right now may demolish this building or change its settings:
+ * the player whose order is being carried out, or on a screen the player at this computer.
+ * Always 1 inside a tick of the simulation and outside a co-op game.
+ */
+int multiplayer_players_may_change(building *b);
+
+/**
+ * The same for giving orders to a legion: it answers to the player who built its fort
+ */
+int multiplayer_players_may_command(const formation *m);
+
+/**
+ * The player a legion answers to
+ */
+int multiplayer_players_owner_of_legion(const formation *m);
+
+/**
+ * Tells the player at this computer that a building or a legion was left alone because it belongs
+ * to somebody else. Says nothing while the order of another player is being carried out.
+ * @param owner Seat of the owner
+ * @param is_legion 1 for a legion, 0 for a building
+ */
+void multiplayer_players_say_not_yours(int owner, int is_legion);
+
+/**
+ * Number of times something was left alone at this computer because it belongs to somebody else.
+ * Not part of the city: for the tests.
+ */
+int multiplayer_players_num_refusals(void);
+
+/**
+ * Counts the town of a player
+ * @param player Seat
+ * @param people Receives the number of people who live in the player's houses
+ * @param buildings Receives the number of the player's buildings, houses included
+ */
+void multiplayer_players_count_town(int player, int *people, int *buildings);
+
+// --- for the simulation ---
+
+/**
+ * To be called inside a tick for money the treasury received that belongs to one player, such as the
+ * taxes of that player's houses. It goes to that purse when the tick is settled instead of being
+ * shared. If the player is not in the game, it is shared after all.
+ */
+void multiplayer_players_earmark(int player, int amount);
+
+/**
+ * Whether the player who is deciding right now has no money left to spend: the player whose order is
+ * being carried out, or on a screen the player at this computer. Always 0 inside a tick of the
+ * simulation and outside a co-op game.
+ */
+int multiplayer_players_current_is_out_of_money(void);
+
+/**
+ * To be called after an order of a player was carried out: what it did to the treasury goes to a purse
+ * @param player Player who gave the order
+ * @param shared 1 if all players share it instead
+ */
+void multiplayer_players_settle_order(int player, int shared);
+
+/**
+ * To be called after every tick: what the tick did to the treasury is shared by the players in the game
+ */
+void multiplayer_players_settle_tick(void);
+
+/**
+ * Carries out MP_CALL_GIVE_MONEY and MP_CALL_PLAYER_LEFT
+ */
+void multiplayer_players_execute_give_money(int from_player, int to_player, int amount);
+void multiplayer_players_execute_player_left(int player);
+
+// --- for the host, right before it sends its city to the others ---
+
+/**
+ * Seat that a player with this name should get
+ * @param name Name of the player
+ * @param taken taken[seat] is 1 for seats that already went to somebody else. Seat 0 is the host's.
+ * @return Seat 1 to 3, or 0 if all are taken
+ */
+int multiplayer_players_host_choose_seat(const char *name, const int *taken);
+
+/**
+ * Says who sits where. A seat that gets a player for the first time shares the money
+ * with the players that are present.
+ * @param names names[seat] is the name of the player in that seat, or 0 if nobody is there
+ */
+void multiplayer_players_host_set_seats(const char *const *names);
+
+// --- for the saved game ---
+
+void multiplayer_players_reset(void);
+void multiplayer_players_save_state(buffer *buf);
+void multiplayer_players_load_state(buffer *buf);
+
+#endif // MULTIPLAYER_PLAYERS_H

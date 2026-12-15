@@ -20,6 +20,7 @@
 #include "graphics/window.h"
 #include "scenario/property.h"
 #include "translation/translation.h"
+#include "multiplayer/session.h"
 
 #define ADVISOR_HEIGHT 27
 
@@ -120,6 +121,8 @@ const advisor_window_type *window_advisor_housing(void)
     static const advisor_window_type window = {
         draw_background
     };
-    house_population_update_room();
+    if (!multiplayer_session_is_active()) { // in a co-op game the session does this once a game day
+        house_population_update_room();
+    }
     return &window;
 }

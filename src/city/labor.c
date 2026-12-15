@@ -420,9 +420,15 @@ static void set_building_worker_weight(void)
     }
 }
 
+static int start_building_id = 1; // where the next hand-out of scarce water workers starts
+
+void city_labor_reset_unsaved_state(void)
+{
+    start_building_id = 1;
+}
+
 static void allocate_workers_to_water(void)
 {
-    static int start_building_id = 1;
     labor_category_data *water_cat = &city_data.labor.categories[LABOR_CATEGORY_WATER - 1];
 
     int percentage_not_filled = 100 - calc_percentage(water_cat->workers_allocated, water_cat->workers_needed);

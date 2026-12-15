@@ -45,6 +45,20 @@ int game_speed_get_speed(int index)
     return game_speeds[index];
 }
 
+int game_speed_get_millis_per_tick(void)
+{
+    int speed = setting_game_speed();
+    if (speed < 10) {
+        return 0;
+    } else if (speed <= 100) {
+        return (int) MILLIS_PER_TICK_PER_SPEED[speed / 10];
+    }
+    if (speed > 500) {
+        speed = 500;
+    }
+    return (int) MILLIS_PER_HYPER_SPEED[speed / 100];
+}
+
 int game_speed_get_elapsed_ticks(void)
 {
     int last_check_was_valid = data.last_check_was_valid;

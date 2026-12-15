@@ -47,9 +47,10 @@ void building_house_change_to(building *house, building_type type)
     map_building_tiles_add(house->id, house->x, house->y, house->size, building_image_get(house), TERRAIN_BUILDING);
 }
 
-static void create_vacant_lot(int x, int y)
+static void create_vacant_lot(const building *house, int x, int y)
 {
     building *b = building_create(BUILDING_HOUSE_VACANT_LOT, x, y);
+    b->faction_id = house->faction_id; // co-op: the lots of a house stay with its owner
     b->house_population = 0;
     b->distance_from_entry = 0;
     map_building_tiles_add(b->id, b->x, b->y, 1, building_image_get(b), TERRAIN_BUILDING);
@@ -76,9 +77,9 @@ void building_house_change_to_vacant_lot(building *house)
         house->size = house->house_size = 1;
         house->is_close_to_water = building_is_close_to_water(house);
         map_building_tiles_add(house->id, house->x, house->y, 1, building_image_get(house), TERRAIN_BUILDING);
-        create_vacant_lot(house->x + 1, house->y);
-        create_vacant_lot(house->x, house->y + 1);
-        create_vacant_lot(house->x + 1, house->y + 1);
+        create_vacant_lot(house, house->x + 1, house->y);
+        create_vacant_lot(house, house->x, house->y + 1);
+        create_vacant_lot(house, house->x + 1, house->y + 1);
     } else {
         map_image_set(house->grid_offset, building_image_get(house));
     }
@@ -160,6 +161,7 @@ void building_house_merge(building *house)
                 num_house_tiles++;
             } else if (other_house->state == BUILDING_STATE_IN_USE && other_house->house_size &&
                 other_house->subtype.house_level == house->subtype.house_level &&
+                other_house->faction_id == house->faction_id && // co-op: houses of two players stay apart
                 !other_house->house_is_merged) {
                 num_house_tiles++;
             }
@@ -185,7 +187,8 @@ int building_house_can_expand(building *house, int num_tiles)
                 building *other_house = building_get(map_building_at(tile_offset));
                 if (other_house->id == house->id) {
                     ok_tiles++;
-                } else if (other_house->state == BUILDING_STATE_IN_USE && other_house->house_size) {
+                } else if (other_house->state == BUILDING_STATE_IN_USE && other_house->house_size &&
+                    other_house->faction_id == house->faction_id) { // co-op: not into the house of another player
                     if (other_house->subtype.house_level <= house->subtype.house_level) {
                         ok_tiles++;
                     }
@@ -210,7 +213,8 @@ int building_house_can_expand(building *house, int num_tiles)
                 building *other_house = building_get(map_building_at(tile_offset));
                 if (other_house->id == house->id) {
                     ok_tiles++;
-                } else if (other_house->state == BUILDING_STATE_IN_USE && other_house->house_size) {
+                } else if (other_house->state == BUILDING_STATE_IN_USE && other_house->house_size &&
+                    other_house->faction_id == house->faction_id) { // co-op: not into the house of another player
                     if (other_house->subtype.house_level <= house->subtype.house_level) {
                         ok_tiles++;
                     }
@@ -235,7 +239,8 @@ int building_house_can_expand(building *house, int num_tiles)
                 building *other_house = building_get(map_building_at(tile_offset));
                 if (other_house->id == house->id) {
                     ok_tiles++;
-                } else if (other_house->state == BUILDING_STATE_IN_USE && other_house->house_size) {
+                } else if (other_house->state == BUILDING_STATE_IN_USE && other_house->house_size &&
+                    other_house->faction_id == house->faction_id) { // co-op: not into the house of another player
                     if (other_house->subtype.house_level <= house->subtype.house_level) {
                         ok_tiles++;
                     }
@@ -287,6 +292,7 @@ static void create_splitted_house_tile(building *main_house, building_type type,
     int x, int y, int population, const int *inventory)
 {
     building *house = building_create(type, x, y);
+    house->faction_id = main_house->faction_id; // co-op: the parts of a house stay with its owner
     house->house_population = population;
     for (int i = 0; i < RESOURCE_MAX; i++) {
         house->resources[i] = inventory[i];

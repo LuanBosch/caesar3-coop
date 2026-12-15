@@ -19,6 +19,7 @@
 #include "game/undo.h"
 #include "map/building.h"
 #include "map/building_tiles.h"
+#include "game/time.h"
 #include "map/grid.h"
 #include "map/random.h"
 #include "map/road_access.h"
@@ -30,20 +31,36 @@
 #include "scenario/property.h"
 #include "sound/effect.h"
 
+#include <stdint.h>
+
 static struct {
     int fire_spread_direction;
     int obstruction_message_displayed;
 } data;
 
+static int fire_spread_direction_for_this_year(void)
+{
+    // The direction a fire spreads in is the same for a whole year. The original game rolled it once a year
+    // and remembered it, but did not save it, so it changed whenever a city was loaded. It is now worked out
+    // from the year and the map, which gives everyone who loads the same city the same direction:
+    // a player who joins a co-op game included.
+    uint32_t x = (uint32_t) game_time_year() * 2654435761u + (uint32_t) map_random_get(map_grid_offset(1, 1));
+    x ^= x >> 15;
+    x *= 2246822519u;
+    x ^= x >> 13;
+    return (int) (x & 7);
+}
+
 void building_maintenance_update_fire_direction(void)
 {
-    data.fire_spread_direction = random_byte() & 7;
+    data.fire_spread_direction = fire_spread_direction_for_this_year();
 }
 
 void building_maintenance_update_burning_ruins(void)
 {
     scenario_climate climate = scenario_property_climate();
     int recalculate_terrain = 0;
+    data.fire_spread_direction = fire_spread_direction_for_this_year();
     building_list_burning_clear();
     for (int i = 1; i < building_count(); i++) {
         building *b = building_get(i);
@@ -370,4 +387,9 @@ void building_maintenance_check_rome_access(void)
     } else {
         data.obstruction_message_displayed = 0;
     }
+}
+
+void building_maintenance_reset_unsaved_state(void)
+{
+    data.obstruction_message_displayed = 0;
 }

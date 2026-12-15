@@ -429,3 +429,15 @@ int map_routing_get_destroyable(int grid_offset)
             return DESTROYABLE_NONE;
     }
 }
+
+const void *map_routing_terrain_grid_for_comparison(int index, int *size_in_bytes)
+{
+    // These grids are worked out from the map and are not part of a saved game
+    switch (index) {
+        case 0: *size_in_bytes = (int) sizeof(terrain_land_citizen.items); return terrain_land_citizen.items;
+        case 1: *size_in_bytes = (int) sizeof(terrain_land_noncitizen.items); return terrain_land_noncitizen.items;
+        case 2: *size_in_bytes = (int) sizeof(terrain_water.items); return terrain_water.items;
+        case 3: *size_in_bytes = (int) sizeof(terrain_walls.items); return terrain_walls.items;
+        default: *size_in_bytes = 0; return 0;
+    }
+}

@@ -111,6 +111,31 @@ static void rotate_backward(void)
     update_rotation_message();
 }
 
+void building_rotation_get_state(building_rotation_state *state)
+{
+    state->rotation = data.rotation;
+    state->extra_rotation = data.extra_rotation;
+    state->road_orientation = data.road_orientation;
+    state->warning_id = data.warning_id;
+}
+
+void building_rotation_set_state(const building_rotation_state *state)
+{
+    data.rotation = state->rotation;
+    data.extra_rotation = state->extra_rotation;
+    data.road_orientation = state->road_orientation;
+    data.warning_id = state->warning_id;
+}
+
+void building_rotation_restore_state(const building_rotation_state *state)
+{
+    // The line that says which variant is shown stays the one made when the building was picked
+    data.rotation = state->rotation;
+    data.extra_rotation = state->extra_rotation;
+    data.road_orientation = state->road_orientation;
+    update_rotation_message();
+}
+
 int building_rotation_get_road_orientation(void)
 {
     return data.road_orientation;

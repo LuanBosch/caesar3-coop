@@ -105,6 +105,12 @@ typedef enum {
 int city_warning_show(warning_type type, int id);
 int city_warning_show_custom(const uint8_t *text, int id);
 
+/**
+ * Shows a line that is not a building warning, such as news about the co-op game.
+ * Unlike warnings it is also shown when the player has switched warnings off.
+ */
+int city_warning_show_notice(const uint8_t *text);
+
 int city_has_warnings(void);
 
 const uint8_t *city_warning_get(int position);
@@ -112,5 +118,11 @@ const uint8_t *city_warning_get(int position);
 void city_warning_clear_id(int id);
 void city_warning_clear_all(void);
 void city_warning_clear_outdated(void);
+
+/**
+ * Turns the showing of new warnings off or on.
+ * Used in co-op games while the order of another player is carried out: their warnings are not for this screen.
+ */
+void city_warning_set_suppressed(int is_suppressed);
 
 #endif // CITY_WARNING_H

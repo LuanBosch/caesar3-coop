@@ -18,33 +18,88 @@
 #include "graphics/screen.h"
 #include "graphics/weather.h"
 #include "graphics/window.h"
+#include "multiplayer/session.h"
 #include "sound/music.h"
 #include "window/cck_selection.h"
 #include "window/config.h"
 #include "window/editor/map.h"
 #include "window/file_dialog.h"
+#include "window/multiplayer_lobby.h"
 #include "window/plain_message_dialog.h"
 #include "window/popup_dialog.h"
 #include "window/select_campaign.h"
 #include "window/video.h"
 
-#define MAX_BUTTONS 6
+#define MAX_BUTTONS 7
+
+#define PANEL_HEIGHT_BLOCKS 23
+#define COOP_STATUS_Y 382
+
+enum {
+    BUTTON_NEW_CAREER = 1,
+    BUTTON_LOAD_GAME = 2,
+    BUTTON_CITY_CONSTRUCTION_KIT = 3,
+    BUTTON_EDITOR = 4,
+    BUTTON_OPTIONS = 5,
+    BUTTON_EXIT = 6,
+    BUTTON_COOP = 7
+};
 
 static void button_click(const generic_button *button);
 
 static struct {
     unsigned int focus_button_id;
     int logo_image_id;
+    int coop_status_drawn;
 } data;
 
 static generic_button buttons[] = {
-    {192, 130, 256, 25, button_click, 0, 1},
-    {192, 170, 256, 25, button_click, 0, 2},
-    {192, 210, 256, 25, button_click, 0, 3},
-    {192, 250, 256, 25, button_click, 0, 4},
-    {192, 290, 256, 25, button_click, 0, 5},
-    {192, 330, 256, 25, button_click, 0, 6},
+    {192, 130, 256, 25, button_click, 0, BUTTON_NEW_CAREER},
+    {192, 166, 256, 25, button_click, 0, BUTTON_LOAD_GAME},
+    {192, 202, 256, 25, button_click, 0, BUTTON_CITY_CONSTRUCTION_KIT},
+    {192, 238, 256, 25, button_click, 0, BUTTON_COOP},
+    {192, 274, 256, 25, button_click, 0, BUTTON_EDITOR},
+    {192, 310, 256, 25, button_click, 0, BUTTON_OPTIONS},
+    {192, 346, 256, 25, button_click, 0, BUTTON_EXIT},
 };
+
+// Text of each button, in the order of the buttons above
+static const struct {
+    int group;
+    int number;
+} button_texts[MAX_BUTTONS] = {
+    {CUSTOM_TRANSLATION, TR_MAIN_MENU_SELECT_CAMPAIGN},
+    {30, 2},
+    {30, 3},
+    {CUSTOM_TRANSLATION, TR_MULTIPLAYER_MAIN_MENU_BUTTON},
+    {9, 8},
+    {2, 0},
+    {30, 5},
+};
+
+// What the co-op game is doing, as one number: 0 when there is none. The menu shows a line about it.
+static int coop_status(void)
+{
+    if (!multiplayer_session_is_active()) {
+        return 0;
+    }
+    if (multiplayer_session_role() == MULTIPLAYER_ROLE_HOST) {
+        return multiplayer_session_num_players();
+    }
+    return -1;
+}
+
+static void draw_coop_status(int status)
+{
+    if (status > 1) {
+        text_draw_label_and_number_centered(translation_for(TR_MULTIPLAYER_MAIN_MENU_HOSTING), status, "",
+            162, COOP_STATUS_Y, 320, FONT_NORMAL_BLACK, 0);
+    } else {
+        lang_text_draw_centered(CUSTOM_TRANSLATION,
+            status == 1 ? TR_MULTIPLAYER_MAIN_MENU_HOSTING_ALONE : TR_MULTIPLAYER_MAIN_MENU_WAITING,
+            162, COOP_STATUS_Y, 320, FONT_NORMAL_BLACK);
+    }
+}
 
 static void draw_version_string(void)
 {
@@ -69,11 +124,16 @@ static void draw_background(void)
 
     if (!window_is(WINDOW_FILE_DIALOG)) {
         graphics_in_dialog();
-        outer_panel_draw(162, 32, 20, 22);
+        // A line about the co-op game goes under the buttons while there is one
+        data.coop_status_drawn = coop_status();
+        outer_panel_draw(162, 32, 20, PANEL_HEIGHT_BLOCKS + (data.coop_status_drawn ? 1 : 0));
         if (!data.logo_image_id) {
             data.logo_image_id = assets_get_image_id("UI", "Main Menu Banner");
         }
         image_draw(data.logo_image_id, 176, 50, COLOR_MASK_NONE, SCALE_NONE);
+        if (data.coop_status_drawn) {
+            draw_coop_status(data.coop_status_drawn);
+        }
         graphics_reset_dialog();
         draw_version_string();
     }
@@ -91,14 +151,17 @@ static void draw_foreground(void)
         }
     }
 
-    lang_text_draw_centered(CUSTOM_TRANSLATION, TR_MAIN_MENU_SELECT_CAMPAIGN, 192, 137, 256, FONT_NORMAL_GREEN);
-    lang_text_draw_centered(30, 2, 192, 177, 256, FONT_NORMAL_GREEN);
-    lang_text_draw_centered(30, 3, 192, 217, 256, FONT_NORMAL_GREEN);
-    lang_text_draw_centered(9, 8, 192, 257, 256, FONT_NORMAL_GREEN);
-    lang_text_draw_centered(2, 0, 192, 297, 256, FONT_NORMAL_GREEN);
-    lang_text_draw_centered(30, 5, 192, 337, 256, FONT_NORMAL_GREEN);
+    for (unsigned int i = 0; i < MAX_BUTTONS; i++) {
+        lang_text_draw_centered(button_texts[i].group, button_texts[i].number,
+            buttons[i].x, buttons[i].y + 7, buttons[i].width, FONT_NORMAL_GREEN);
+    }
 
     graphics_reset_dialog();
+
+    if (data.coop_status_drawn != coop_status()) {
+        // Somebody joined or left, or the co-op game ended
+        window_request_refresh();
+    }
 }
 
 static void handle_input(const mouse *m, const hotkeys *h)
@@ -126,13 +189,15 @@ static void button_click(const generic_button *button)
 {
     int type = button->parameter1;
 
-    if (type == 1) {
+    if (type == BUTTON_NEW_CAREER) {
         window_select_campaign_show();
-    } else if (type == 2) {
+    } else if (type == BUTTON_LOAD_GAME) {
         window_file_dialog_show(FILE_TYPE_SAVED_GAME, FILE_DIALOG_LOAD);
-    } else if (type == 3) {
+    } else if (type == BUTTON_CITY_CONSTRUCTION_KIT) {
         window_cck_selection_show();
-    } else if (type == 4) {
+    } else if (type == BUTTON_COOP) {
+        window_multiplayer_lobby_show();
+    } else if (type == BUTTON_EDITOR) {
         if (!editor_is_present() || !game_init_editor()) {
             window_plain_message_dialog_show(
                 TR_NO_EDITOR_TITLE, TR_NO_EDITOR_MESSAGE, 1);
@@ -140,15 +205,16 @@ static void button_click(const generic_button *button)
             if (config_get(CONFIG_UI_SHOW_INTRO_VIDEO)) window_video_show("map_intro.smk", window_editor_map_show);
             sound_music_play_editor();
         }
-    } else if (type == 5) {
+    } else if (type == BUTTON_OPTIONS) {
         window_config_show(CONFIG_FIRST_PAGE, 0, 1);
-    } else if (type == 6) {
+    } else if (type == BUTTON_EXIT) {
         window_popup_dialog_show(POPUP_DIALOG_QUIT, confirm_exit, 1);
     }
 }
 
 void window_main_menu_show(int restart_music)
 {
+    multiplayer_session_on_main_menu();
     if (restart_music) {
         sound_music_play_intro();
     }
