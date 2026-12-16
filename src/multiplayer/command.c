@@ -126,7 +126,8 @@ int multiplayer_command_is_acceptable_from_player(const multiplayer_command *com
             // Nothing a player can do in a co-op game sends this: it exists for the tests
             return allow_test_commands && command->num_params == 1 && p[0] >= -10000 && p[0] <= 10000;
         case MULTIPLAYER_COMMAND_TEST_SPLIT_CITY:
-            return allow_test_commands && command->num_params == 1 && p[0] >= 1 && p[0] < MULTIPLAYER_SEATS;
+            return allow_test_commands && (command->num_params == 1 || command->num_params == 2) &&
+                p[0] >= 1 && p[0] < MULTIPLAYER_SEATS;
         case MULTIPLAYER_COMMAND_BUILD: {
             if (command->num_params != BUILD_ORDER_PARAMS) {
                 return 0;
@@ -194,7 +195,20 @@ void multiplayer_command_execute(const multiplayer_command *command)
             break;
         case MULTIPLAYER_COMMAND_TEST_SPLIT_CITY:
             // Tests: two grown towns side by side. Everything east of the middle of the map changes hands.
-            if (command->num_params >= 1 && p[0] >= 1 && p[0] < MULTIPLAYER_SEATS &&
+            if (command->num_params >= 2 && p[1] > 0) {
+                // In bands of p[1] tiles, one player after the other: every part of the map shows every colour
+                int players = 0;
+                for (int i = 0; i < MULTIPLAYER_SEATS; i++) {
+                    players += multiplayer_players_get(i)->in_use ? 1 : 0;
+                }
+                for (int i = 1; players > 0 && i < building_count(); i++) {
+                    building *b = building_get(i);
+                    if (b->state != BUILDING_STATE_UNUSED) {
+                        building *main = building_main(b);
+                        b->faction_id = (unsigned char) (((main->x + main->y) / p[1]) % players + 1);
+                    }
+                }
+            } else if (command->num_params >= 1 && p[0] >= 1 && p[0] < MULTIPLAYER_SEATS &&
                 multiplayer_players_get(p[0])->in_use) {
                 int middle = map_grid_width() / 2;
                 for (int i = 1; i < building_count(); i++) {

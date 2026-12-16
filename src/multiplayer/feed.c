@@ -23,6 +23,13 @@ static const color_t PLAYER_COLORS[MULTIPLAYER_SEATS] = {
     0xffffd34d, // gold
     0xffcf8cff  // purple
 };
+// The same four for the roofs of a player's buildings: deeper, because a roof is a large area in sunlight
+static const color_t ROOF_COLORS[MULTIPLAYER_SEATS] = {
+    0xff3f7fe6, // blue
+    0xff3fae5a, // green
+    0xffe8bd30, // gold
+    0xff9a5fd6  // purple
+};
 #define ALARM_COLOR 0xffff3b30
 #define NOBODY_COLOR 0xffffffff
 
@@ -220,6 +227,14 @@ color_t multiplayer_feed_marker_color_at(int grid_offset)
         }
     }
     return 0;
+}
+
+color_t multiplayer_feed_roof_color(int player)
+{
+    if (player < 0 || player >= MULTIPLAYER_SEATS) {
+        return 0;
+    }
+    return ROOF_COLORS[player];
 }
 
 color_t multiplayer_feed_player_color(int player)

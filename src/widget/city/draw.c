@@ -55,6 +55,8 @@
 #include "widget/city/highway.h"
 #include "widget/city/overlay/overlay.h"
 
+#include <stdlib.h>
+
 #define OFFSET(x,y) (x + GRID_SIZE * y)
 
 #define WAREHOUSE_FLAG_FRAMES 9
@@ -231,6 +233,32 @@ static int is_building_hovered(building *b, int grid_offset)
         return draw_context.cursor_tile && draw_context.cursor_tile->grid_offset == grid_offset;
     }
     return (b->id == draw_context.hovered_building_id || main_part_id == draw_context.hovered_building_id);
+}
+
+// Co-op: every player's buildings have roofs in that player's colour, as in other games where allies
+// build side by side. Only painted: the city itself knows nothing of it.
+static int team_colors_shown;
+
+static color_t team_color_of(building *b)
+{
+    if (!team_colors_shown || b->state == BUILDING_STATE_UNUSED || b->state == BUILDING_STATE_RUBBLE ||
+        !multiplayer_players_has_owner(b)) {
+        return 0;
+    }
+    return multiplayer_feed_roof_color(multiplayer_players_owner_of(b));
+}
+
+// Whether the moving part of a building's picture has its roof in it. Only these: the moving parts of
+// other buildings have flames, horses and clothes in nearly the same colour, which must stay what they are.
+static int has_roof_in_animation(building_type type)
+{
+    return type == BUILDING_PREFECTURE || type == BUILDING_BATHHOUSE;
+}
+
+// A building that is drawn in another colour, because it is marked for clearing for example, keeps that look
+static int is_plain(color_t color_mask)
+{
+    return !color_mask || color_mask == COLOR_MASK_NONE;
 }
 
 static void draw_flattened_building_footprint(const building *b, int x, int y, int grid_offset, color_t color_mask)
@@ -445,6 +473,11 @@ static void draw_footprint(int x, int y, int grid_offset)
 
         if (overlay_should_show_roadblock(b)) {
             image_draw_isometric_footprint_from_draw_tile(map_image_at(grid_offset), x, y, color_mask, draw_context.scale);
+            color_t team_color = is_plain(color_mask) ? team_color_of(b) : 0;
+            if (team_color) {
+                image_draw_isometric_footprint_team_color_from_draw_tile(map_image_at(grid_offset), x, y, team_color,
+                    draw_context.scale);
+            }
         } else {
             if (!building_is_farm(b->type) || is_drawable_farm_corner(grid_offset)) {
                 draw_flattened_building_footprint(b, x, y, grid_offset, color_mask);
@@ -762,6 +795,11 @@ static void draw_building_top(int x, int y, int grid_offset, color_t color_mask)
 
     if (overlay_should_show_roadblock(b)) {
         image_draw_isometric_top_from_draw_tile(map_image_at(grid_offset), x, y, color_mask, draw_context.scale);
+        color_t team_color = is_plain(color_mask) ? team_color_of(b) : 0;
+        if (team_color) {
+            image_draw_isometric_top_team_color_from_draw_tile(map_image_at(grid_offset), x, y, team_color,
+                draw_context.scale);
+        }
 
         // Specific buildings
         draw_senate_rating_flags(b, x, y, color_mask);
@@ -1034,9 +1072,13 @@ static void draw_permissions_flag(building *b, int x, int y, color_t color_mask)
     building_animation_advance_storage_flag(b, base_permission_image[permissions]);
 }
 
-static void draw_warehouse_ornaments(int x, int y, color_t color_mask)
+static void draw_warehouse_ornaments(int x, int y, color_t color_mask, color_t team_color)
 {
     image_draw(image_group(GROUP_BUILDING_WAREHOUSE) + 17, x - 4, y - 42, color_mask, draw_context.scale);
+    if (team_color) {
+        // The roof of the tower is this picture
+        image_draw_team_color(image_group(GROUP_BUILDING_WAREHOUSE) + 17, x - 4, y - 42, team_color, draw_context.scale);
+    }
 }
 
 static void draw_granary_stores(const image *img, const building *b, int x, int y, color_t color_mask)
@@ -1046,6 +1088,14 @@ static void draw_granary_stores(const image *img, const building *b, int x, int 
             x + img->animation->sprite_offset_x,
             y + 60 + img->animation->sprite_offset_y - img->height,
             color_mask, draw_context.scale);
+        // The domes of the granary are this picture
+        color_t team_color = is_plain(color_mask) ? team_color_of((building *) b) : 0;
+        if (team_color) {
+            image_draw_team_color(image_group(GROUP_BUILDING_GRANARY) + 1,
+                x + img->animation->sprite_offset_x,
+                y + 60 + img->animation->sprite_offset_y - img->height,
+                team_color, draw_context.scale);
+        }
     }
     // Less free space means more food stored (granary fills up)
     int free_space = b->resources[RESOURCE_NONE];
@@ -1105,7 +1155,7 @@ static void draw_animation(int x, int y, int grid_offset)
             if (b->type == BUILDING_DOCK) {
                 draw_dock_workers(b, x, y, color_mask);
             } else if (b->type == BUILDING_WAREHOUSE) {
-                draw_warehouse_ornaments(x, y, color_mask);
+                draw_warehouse_ornaments(x, y, color_mask, team_color_of(b));
                 draw_permissions_flag(b, x + 19, y - 56, color_mask);
             } else if (b->type == BUILDING_GRANARY) {
                 draw_granary_stores(img, b, x, y, color_mask);
@@ -1133,6 +1183,14 @@ static void draw_animation(int x, int y, int grid_offset)
                         x + img->animation->sprite_offset_x,
                         y + img->animation->sprite_offset_y - y_offset,
                         color_mask, draw_context.scale);
+                    // Some moving parts are drawn over the roof and have the roof in them: a flag on it, say
+                    color_t team_color = is_plain(color_mask) && has_roof_in_animation(b->type) ? team_color_of(b) : 0;
+                    if (team_color) {
+                        image_draw_team_color(image_id + img->animation->start_offset + animation_offset,
+                            x + img->animation->sprite_offset_x,
+                            y + img->animation->sprite_offset_y - y_offset,
+                            team_color, draw_context.scale);
+                    }
                 }
                 if (b->type == BUILDING_COLOSSEUM) {
                     int festival_id = calc_bound(city_festival_games_active(), 0, 4);
@@ -1327,8 +1385,9 @@ static void draw_coop_layer(int x, int y, int grid_offset)
         if (building_id) {
             building *b = building_get(building_id);
             if (b->state != BUILDING_STATE_UNUSED && b->state != BUILDING_STATE_RUBBLE &&
-                multiplayer_players_has_owner(b)) {
-                color = (multiplayer_feed_player_color(multiplayer_players_owner_of(b)) & 0x00ffffff) | 0x60000000;
+                multiplayer_players_has_owner(b) && !image_has_team_color(map_image_at(grid_offset))) {
+                // A building without a roof to colour: the ground under it shows whose it is, faintly
+                color = (multiplayer_feed_player_color(multiplayer_players_owner_of(b)) & 0x00ffffff) | 0x38000000;
             }
         }
     }
@@ -1436,6 +1495,8 @@ void city_draw(int selected_figure_id, pixel_coordinate *figure_coord, const map
     city_view_get_viewport(&x, &y, &width, &height);
     graphics_fill_rect(x, y, width, height, COLOR_BLACK);
     int should_mark_deleting = city_building_ghost_mark_deleting(tile);
+    team_colors_shown = multiplayer_session_is_active() && multiplayer_players_show_town_colors() &&
+        game_state_overlay() == OVERLAY_NONE;
     city_view_foreach_valid_map_tile(draw_footprint);
     draw_coop_layer_if_needed();
     if (!should_mark_deleting) {

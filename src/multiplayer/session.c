@@ -2992,9 +2992,9 @@ static void run_test_hooks(time_millis now)
         !data.test.split_done && now - data.started_at > (time_millis) options->split_city_after_seconds * 1000 &&
         multiplayer_players_get(1)->in_use) {
         data.test.split_done = 1;
-        int32_t player = 1;
-        session_log("TEST: the east half of the city goes to player 1");
-        multiplayer_command_issue(MULTIPLAYER_COMMAND_TEST_SPLIT_CITY, 1, &player);
+        int32_t split[2] = { 1, options->split_city_bands };
+        session_log(split[1] > 0 ? "TEST: the city is shared out in bands" : "TEST: the east half of the city goes to player 1");
+        multiplayer_command_issue(MULTIPLAYER_COMMAND_TEST_SPLIT_CITY, split[1] > 0 ? 2 : 1, split);
     }
     if (data.have_state && data.role == MULTIPLAYER_ROLE_HOST && options->drop_room_after_seconds > 0 &&
         !data.test.room_drop_done && data.host.room &&

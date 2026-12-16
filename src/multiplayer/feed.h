@@ -99,4 +99,9 @@ int multiplayer_feed_has_markers(void);
  */
 color_t multiplayer_feed_player_color(int player);
 
+/**
+ * The colour of the roofs of a player's buildings on the map, 0 if the player has none
+ */
+color_t multiplayer_feed_roof_color(int player);
+
 #endif // MULTIPLAYER_FEED_H

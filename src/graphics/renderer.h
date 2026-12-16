@@ -58,6 +58,13 @@ typedef struct {
     void (*draw_image_advanced)(const image *img, float x, float y, color_t color,
         float scale_x, float scale_y, double angle, int disable_coord_scaling);
     void (*draw_silhouette)(const image *img, int x, int y, color_t color, float scale);
+    /**
+     * Co-op: draws the roof tiles of a building picture in the given colour, on top of the picture itself,
+     * so that a building shows whose it is. May be 0 in a renderer that cannot do it.
+     */
+    void (*draw_team_color)(const image *img, int x, int y, color_t color, float scale);
+    /** Whether a picture has roof tiles that draw_team_color colours; 1 also while that is not known yet */
+    int (*has_team_color)(const image *img);
 
     void (*create_custom_image)(custom_image_type type, int width, int height, int is_yuv);
     int (*has_custom_image)(custom_image_type type);

@@ -71,6 +71,21 @@ typedef struct silhouette_texture {
     struct silhouette_texture *next;
 } silhouette_texture;
 
+// Co-op: the roof of a building picture as a texture of its own, which can take the colour of the player
+// who owns the building: as bright as the roof tiles where the roof is, see-through everywhere else.
+typedef struct team_color_texture {
+    const image *img;
+    SDL_Texture *texture; // 0 if the picture has no roof to colour
+    struct team_color_texture *next;
+} team_color_texture;
+
+#define TEAM_COLOR_BUCKETS 256
+// The roof of a picture is looked for the first time the picture is drawn for a player.
+// Only so many in one frame, so that a city that comes into view does not make the game stutter.
+#define MAX_TEAM_COLOR_TEXTURES_PER_FRAME 16
+// A picture with fewer roof pixels than this has no roof: a few stray pixels are left alone
+#define MIN_TEAM_COLOR_PIXELS 24
+
 static struct {
     SDL_Renderer *renderer;
     SDL_Texture *render_texture;
@@ -110,6 +125,8 @@ static struct {
         int current_id;
     } texture_buffers;
     silhouette_texture *silhouettes;
+    team_color_texture *team_colors[TEAM_COLOR_BUCKETS];
+    int team_colors_made_this_frame;
     struct {
         int id;
         time_millis last_used;
@@ -235,6 +252,22 @@ static void free_silhouettes(void)
     data.silhouettes = 0;
 }
 
+static void free_team_colors(void)
+{
+    for (int i = 0; i < TEAM_COLOR_BUCKETS; i++) {
+        team_color_texture *entry = data.team_colors[i];
+        while (entry) {
+            team_color_texture *current = entry;
+            entry = entry->next;
+            if (current->texture) {
+                SDL_DestroyTexture(current->texture);
+            }
+            free(current);
+        }
+        data.team_colors[i] = 0;
+    }
+}
+
 static void free_unpacked_assets(void)
 {
     for (int i = 0; i < MAX_UNPACKED_IMAGES; i++) {
@@ -250,6 +283,8 @@ static void free_texture_atlas(atlas_type type)
     if (!data.texture_lists[type]) {
         return;
     }
+    // The pictures change: what was made from them is no longer right
+    free_team_colors();
     SDL_Texture **list = data.texture_lists[type];
     data.texture_lists[type] = 0;
     for (int i = 0; i < data.atlas_data[type].num_images; i++) {
@@ -434,6 +469,7 @@ static void free_all_textures(void)
     }
 
     free_silhouettes();
+    free_team_colors();
 
     if (data.tooltip.texture) {
         SDL_DestroyTexture(data.tooltip.texture);
@@ -990,6 +1026,175 @@ static SDL_Texture *get_silhouette_texture(const image *img)
     return texture;
 }
 
+// How much a pixel is a roof tile, from 0 (not at all) to 255. The roofs of Caesar 3 all have the same
+// orange-red, which nothing else in a building has: walls are paler, wood is browner, banners are redder.
+static int roof_tile_strength(int r, int g, int b)
+{
+    int max = r > g ? (r > b ? r : b) : (g > b ? g : b);
+    int min = r < g ? (r < b ? r : b) : (g < b ? g : b);
+    if (r != max || max < 60 || max == min || g < b) {
+        return 0;
+    }
+    int saturation = (max - min) * 255 / max;
+    int hue = 60 * (g - b) / (max - min); // in degrees: 0 is red, 30 is orange
+    if (saturation < 104 || hue < 6 || hue > 28) {
+        return 0;
+    }
+    int strength = 255;
+    if (saturation < 128) {
+        strength = (saturation - 104) * 255 / 24;
+    }
+    if (hue > 25) {
+        strength = strength * (29 - hue) / 4;
+    }
+    return strength;
+}
+
+static SDL_Texture *get_team_color_texture(const image *img)
+{
+    if (data.paused || img->width <= 0 || img->height <= 0) {
+        return 0;
+    }
+    unsigned int bucket = (unsigned int) (((uintptr_t) img >> 4) % TEAM_COLOR_BUCKETS);
+    for (team_color_texture *entry = data.team_colors[bucket]; entry; entry = entry->next) {
+        if (entry->img == img) {
+            return entry->texture;
+        }
+    }
+    SDL_Texture *original_texture = get_texture(img->atlas.id);
+    if (!original_texture || data.team_colors_made_this_frame >= MAX_TEAM_COLOR_TEXTURES_PER_FRAME) {
+        return 0;
+    }
+    data.team_colors_made_this_frame++;
+
+    // The picture is drawn to a texture of its own and read back, as for a silhouette
+    SDL_Texture *copy = SDL_CreateTexture(data.renderer, SDL_PIXELFORMAT_ABGR8888, SDL_TEXTUREACCESS_TARGET,
+        img->width, img->height);
+    SDL_Surface *surface = SDL_CreateRGBSurface(0, img->width, img->height, 32,
+        0x000000ff, 0x0000ff00, 0x00ff0000, 0xff000000);
+    if (!copy || !surface) {
+        if (copy) {
+            SDL_DestroyTexture(copy);
+        }
+        if (surface) {
+            SDL_FreeSurface(surface);
+        }
+        return 0;
+    }
+    SDL_Texture *former_target = SDL_GetRenderTarget(data.renderer);
+    SDL_Rect former_viewport;
+    SDL_Rect former_clip;
+    SDL_BlendMode former_blend_mode;
+    SDL_RenderGetViewport(data.renderer, &former_viewport);
+    SDL_RenderGetClipRect(data.renderer, &former_clip);
+    SDL_GetRenderDrawBlendMode(data.renderer, &former_blend_mode);
+
+    SDL_SetRenderTarget(data.renderer, copy);
+    SDL_Rect rect = { 0, 0, img->width, img->height };
+    SDL_RenderSetClipRect(data.renderer, &rect);
+    SDL_RenderSetViewport(data.renderer, &rect);
+    SDL_SetRenderDrawBlendMode(data.renderer, SDL_BLENDMODE_NONE);
+    SDL_SetRenderDrawColor(data.renderer, 0, 0, 0, 0);
+    SDL_RenderClear(data.renderer);
+    SDL_Rect src_coords = { img->atlas.x_offset, img->atlas.y_offset, img->width, img->height };
+    set_texture_color_and_scale_mode(original_texture, 0, 1.0f);
+    SDL_SetTextureBlendMode(original_texture, SDL_BLENDMODE_NONE);
+    SDL_RenderCopy(data.renderer, original_texture, &src_coords, 0);
+    SDL_SetTextureBlendMode(original_texture, SDL_BLENDMODE_BLEND);
+    int was_read = SDL_RenderReadPixels(data.renderer, 0, SDL_PIXELFORMAT_ABGR8888, surface->pixels, surface->pitch) == 0;
+
+    SDL_SetRenderTarget(data.renderer, former_target);
+    SDL_RenderSetViewport(data.renderer, &former_viewport);
+    SDL_RenderSetClipRect(data.renderer, &former_clip);
+    SDL_SetRenderDrawBlendMode(data.renderer, former_blend_mode);
+    SDL_DestroyTexture(copy);
+
+    // Roof tiles become grey of the same brightness, everything else see-through
+    int roof_pixels = 0;
+    for (int y = 0; was_read && y < img->height; y++) {
+        uint8_t *pixel = (uint8_t *) surface->pixels + y * surface->pitch;
+        for (int x = 0; x < img->width; x++, pixel += 4) {
+            int strength = pixel[3] >= 128 ? roof_tile_strength(pixel[0], pixel[1], pixel[2]) : 0;
+            if (strength) {
+                // The brightest of red, green and blue: for a roof tile that is its red
+                int brightness = pixel[0] + pixel[0] / 12;
+                pixel[0] = pixel[1] = pixel[2] = (uint8_t) (brightness > 255 ? 255 : brightness);
+                pixel[3] = (uint8_t) strength;
+                roof_pixels++;
+            } else {
+                pixel[0] = pixel[1] = pixel[2] = pixel[3] = 0;
+            }
+        }
+    }
+    SDL_Texture *texture = 0;
+    if (roof_pixels >= MIN_TEAM_COLOR_PIXELS) {
+        texture = SDL_CreateTextureFromSurface(data.renderer, surface);
+        if (texture) {
+            SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
+        }
+    }
+    SDL_FreeSurface(surface);
+    if (!was_read) {
+        return 0;
+    }
+    team_color_texture *entry = malloc(sizeof(team_color_texture));
+    if (!entry) {
+        if (texture) {
+            SDL_DestroyTexture(texture);
+        }
+        return 0;
+    }
+    entry->img = img;
+    entry->texture = texture;
+    entry->next = data.team_colors[bucket];
+    data.team_colors[bucket] = entry;
+    return texture;
+}
+
+static int has_team_color_texture(const image *img)
+{
+    if (get_team_color_texture(img)) {
+        return 1;
+    }
+    unsigned int bucket = (unsigned int) (((uintptr_t) img >> 4) % TEAM_COLOR_BUCKETS);
+    for (team_color_texture *entry = data.team_colors[bucket]; entry; entry = entry->next) {
+        if (entry->img == img) {
+            return 0; // looked at: no roof
+        }
+    }
+    return 1; // not looked at yet
+}
+
+static void draw_team_color_texture(const image *img, int x, int y, color_t color, float scale)
+{
+    SDL_Texture *texture = get_team_color_texture(img);
+    if (!texture) {
+        return;
+    }
+    set_texture_color_and_scale_mode(texture, color, scale);
+
+    // Placed exactly as the picture itself is
+    x += img->x_offset;
+    y += img->y_offset;
+    int src_correction = scale == data.city_scale && data.should_correct_texture_offset ? 1 : 0;
+    SDL_Rect src_coords = { src_correction, src_correction, img->width - src_correction, img->height - src_correction };
+    int grid_correction = (img->is_isometric && config_get(CONFIG_UI_SHOW_GRID) && data.city_scale > 2.0f) ? 2 :
+        -src_correction;
+
+#ifdef USE_RENDERCOPYF
+    if (HAS_RENDERCOPYF) {
+        SDL_FRect dst_coords = { (x + grid_correction) / scale, (y + grid_correction) / scale,
+            (img->width - grid_correction) / scale, (img->height - grid_correction) / scale };
+        SDL_RenderCopyF(data.renderer, texture, &src_coords, &dst_coords);
+        return;
+    }
+#endif
+
+    SDL_Rect dst_coords = { (int) round((x + grid_correction) / scale), (int) round((y + grid_correction) / scale),
+        (int) round((img->width - grid_correction) / scale), (int) round((img->height - grid_correction) / scale) };
+    SDL_RenderCopy(data.renderer, texture, &src_coords, &dst_coords);
+}
+
 static void draw_silhouetted_texture(const image *img, int x, int y, color_t color, float scale)
 {
     SDL_Texture *texture = get_silhouette_texture(img);
@@ -1157,6 +1362,8 @@ static void create_renderer_interface(void)
     data.renderer_interface.draw_image = draw_texture;
     data.renderer_interface.draw_image_advanced = draw_texture_advanced;
     data.renderer_interface.draw_silhouette = draw_silhouetted_texture;
+    data.renderer_interface.draw_team_color = draw_team_color_texture;
+    data.renderer_interface.has_team_color = has_team_color_texture;
     data.renderer_interface.create_custom_image = create_custom_texture;
     data.renderer_interface.has_custom_image = has_custom_texture;
     data.renderer_interface.get_custom_image_buffer = get_custom_texture_buffer;
@@ -1403,6 +1610,7 @@ void platform_renderer_render(void)
     }
     SDL_RenderPresent(data.renderer);
     SDL_SetRenderTarget(data.renderer, data.render_texture);
+    data.team_colors_made_this_frame = 0;
 }
 
 void platform_renderer_generate_mouse_cursor_texture(int cursor_id, int size, const color_t *pixels,
