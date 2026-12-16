@@ -99,6 +99,7 @@
 #define WAITING_NOTICE_INTERVAL_MS 8000
 #define REJECT_LINGER_MS 1500
 #define MAX_CLOSING_CONNECTIONS 8
+#define MAX_WAITING_CONNECTIONS 4
 #define CLIENT_ADDRESS_MAX 128
 // A player whose connection dropped tries to get back in by itself for this long
 #define REJOIN_GIVE_UP_MS 600000
@@ -301,6 +302,10 @@ static struct {
             multiplayer_connection *connection;
             time_millis close_at;
         } closing[MAX_CLOSING_CONNECTIONS]; // refused connections, kept open until the reason was delivered
+        struct {
+            multiplayer_connection *connection;
+            time_millis since;
+        } waiting[MAX_WAITING_CONNECTIONS]; // connections that came while every seat was taken
         int city_active;
         uint32_t city_epoch; // first snapshot of the city that is open now: older orders are for another city
         int resync_needed;
@@ -1066,6 +1071,16 @@ static void host_take_connection(multiplayer_connection *connection, time_millis
         }
     }
     if (!slot) {
+        // Every seat is taken. But this can be one of the players, who comes back on a new connection
+        // while the host has not noticed yet that the old one is dead: a connection that died on the way
+        // tells nobody. Who it is shows when it says hello, so it waits for that.
+        for (int i = 0; i < MAX_WAITING_CONNECTIONS; i++) {
+            if (!data.host.waiting[i].connection) {
+                data.host.waiting[i].connection = connection;
+                data.host.waiting[i].since = now;
+                return;
+            }
+        }
         session_log("refused %s: the game is full", multiplayer_socket_remote_address(connection));
         host_reject(connection, REJECT_FULL);
         return;
@@ -1231,7 +1246,28 @@ static const char *build_version(void)
     return version;
 }
 
-static void host_handle_hello(int player, byte_reader *reader)
+// A player whose connection dropped joins again while the host may still think the old connection is
+// alive. The old one makes way, so that the player gets the same seat and the same money back.
+static int host_close_old_connection_of(const char *name, int except)
+{
+    int found = 0;
+    for (int i = 1; i < MULTIPLAYER_MAX_PLAYERS; i++) {
+        peer *other = &data.host.peers[i];
+        if (i != except && other->state >= PEER_JOINING && strcmp(other->name, name) == 0) {
+            session_log("%s joined again: the old connection is closed", name);
+            multiplayer_socket_close(other->connection);
+            int had_seat = other->state == PEER_ACTIVE;
+            memset(other, 0, sizeof(peer));
+            if (had_seat && data.have_state) {
+                multiplayer_call(MP_CALL_PLAYER_LEFT, 1, i);
+            }
+            found = 1;
+        }
+    }
+    return found;
+}
+
+static void host_handle_hello(int player, byte_reader *reader, int came_back)
 {
     peer *p = &data.host.peers[player];
     char version[VERSION_MAX];
@@ -1256,28 +1292,75 @@ static void host_handle_hello(int player, byte_reader *reader)
         memset(p, 0, sizeof(peer));
         return;
     }
-    // A player whose connection dropped joins again while the host may still think the old connection is
-    // alive. The new one takes its place, so that the player gets the same seat and the same money back.
-    int rejoined = 0;
-    for (int i = 1; i < MULTIPLAYER_MAX_PLAYERS; i++) {
-        peer *other = &data.host.peers[i];
-        if (i != player && other->state >= PEER_JOINING && strcmp(other->name, p->name) == 0) {
-            session_log("%s joined again: the old connection is closed", p->name);
-            multiplayer_socket_close(other->connection);
-            int had_seat = other->state == PEER_ACTIVE;
-            memset(other, 0, sizeof(peer));
-            if (had_seat && data.have_state) {
-                multiplayer_call(MP_CALL_PLAYER_LEFT, 1, i);
-            }
-            rejoined = 1;
-        }
-    }
+    int rejoined = host_close_old_connection_of(p->name, player) || came_back;
     uint8_t payload = (uint8_t) player;
     multiplayer_socket_send(p->connection, MSG_WELCOME, &payload, 1);
     p->state = PEER_JOINING;
     data.host.resync_needed = 1;
     session_log("%s joined as player %d", p->name, player);
     show_city_notice(rejoined ? "%s is back in the co-op game" : "%s has joined the co-op game", p->name);
+}
+
+// Connections that came while every seat was taken. One that says hello with the name of a player in
+// the game is that player coming back: the old connection makes way and the new one gets a seat.
+// Anybody else is told that the game is full.
+static void host_look_at_waiting_connections(time_millis now)
+{
+    for (int i = 0; i < MAX_WAITING_CONNECTIONS; i++) {
+        multiplayer_connection *connection = data.host.waiting[i].connection;
+        if (!connection) {
+            continue;
+        }
+        int open = multiplayer_socket_update(connection);
+        uint8_t type;
+        const uint8_t *payload;
+        size_t size;
+        if (!multiplayer_socket_receive(connection, &type, &payload, &size)) {
+            if (!open || now - data.host.waiting[i].since > HELLO_TIMEOUT_MS) {
+                multiplayer_socket_close(connection);
+                data.host.waiting[i].connection = 0;
+            }
+            continue;
+        }
+        data.host.waiting[i].connection = 0;
+        if (type != MSG_HELLO) {
+            host_reject(connection, REJECT_BAD_HELLO);
+            continue;
+        }
+        byte_reader reader;
+        reader_init(&reader, payload, size);
+        char version[VERSION_MAX];
+        char name[sizeof(((peer *) 0)->name)];
+        read_u32(&reader);
+        read_u16(&reader);
+        read_text(&reader, version, sizeof(version));
+        read_text(&reader, name, sizeof(name));
+        make_plain_text(name);
+        if (!name[0]) {
+            snprintf(name, sizeof(name), "Player");
+        }
+        int came_back = !reader.failed && host_close_old_connection_of(name, 0);
+        int slot = 0;
+        for (int s = 1; s < MULTIPLAYER_MAX_PLAYERS; s++) {
+            if (data.host.peers[s].state == PEER_FREE) {
+                slot = s;
+                break;
+            }
+        }
+        if (!slot) {
+            session_log("refused %s: the game is full", multiplayer_socket_remote_address(connection));
+            host_reject(connection, REJECT_FULL);
+            continue;
+        }
+        peer *p = &data.host.peers[slot];
+        memset(p, 0, sizeof(peer));
+        p->state = PEER_CONNECTED;
+        p->connection = connection;
+        p->connected_at = now;
+        session_log("connection from %s", multiplayer_socket_remote_address(connection));
+        reader_init(&reader, payload, size);
+        host_handle_hello(slot, &reader, came_back);
+    }
 }
 
 // --- chat lines and markers ---
@@ -1356,7 +1439,7 @@ static void host_handle_messages(int player)
         reader_init(&reader, payload, size);
         if (p->state == PEER_CONNECTED) {
             if (type == MSG_HELLO) {
-                host_handle_hello(player, &reader);
+                host_handle_hello(player, &reader, 0);
             } else {
                 host_reject(p->connection, REJECT_BAD_HELLO);
                 memset(p, 0, sizeof(peer));
@@ -1675,6 +1758,7 @@ static void announce_mission_over(void)
 static void host_update(time_millis now)
 {
     host_accept_connections(now);
+    host_look_at_waiting_connections(now);
     host_close_refused_connections(now, 0);
     for (int i = 1; i < MULTIPLAYER_MAX_PLAYERS; i++) {
         peer *p = &data.host.peers[i];
@@ -3273,6 +3357,9 @@ void multiplayer_session_stop(void)
             }
         }
         host_close_refused_connections(0, 1);
+        for (int i = 0; i < MAX_WAITING_CONNECTIONS; i++) {
+            multiplayer_socket_close(data.host.waiting[i].connection);
+        }
         multiplayer_socket_close_listener(data.host.listener);
         multiplayer_relay_close_room(data.host.room);
         memset(&data.host, 0, sizeof(data.host));
