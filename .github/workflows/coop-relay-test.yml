@@ -1,0 +1,28 @@
+name: Co-op room code test (Mac)
+
+# A one-minute test of the connection to the relay for room codes, on both kinds of Mac.
+# Started by hand only.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    name: Room code test on ${{ matrix.runner }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, macos-15-intel]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+      - name: Build and run the test
+        run: |
+          sw_vers
+          uname -m
+          cc -std=gnu99 -Wall -Wextra -Isrc .ci_scripts/coop_relay_test.c src/multiplayer/wslink.c -framework Security -framework CoreFoundation -o relay_test
+          ./relay_test wss://caesar3-coop-relay.luanbosch123.workers.dev

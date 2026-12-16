@@ -14,7 +14,9 @@
 #include "input/mouse.h"
 #include "input/touch.h"
 #include "game/file.h"
+#include "multiplayer/relay.h"
 #include "multiplayer/session.h"
+#include "multiplayer/wslink.h"
 #include "multiplayer/test.h"
 #include "multiplayer/update.h"
 #include "window/city.h"
@@ -610,6 +612,11 @@ static int pre_init(const char *custom_data_dir)
 
 static void start_multiplayer(const augustus_args *args)
 {
+    // Room codes: where the relay is, if not at the address built into the game
+    if (args->multiplayer.relay_url) {
+        multiplayer_relay_set_url(args->multiplayer.relay_url);
+    }
+    multiplayer_wslink_use_own_code(args->multiplayer.relay_own_code);
     if (!args->multiplayer.host && !args->multiplayer.join_address && !args->multiplayer.load_file) {
         return;
     }
@@ -622,6 +629,7 @@ static void start_multiplayer(const augustus_args *args)
     test_options.talk = args->multiplayer.test_talk;
     test_options.split_city_after_seconds = args->multiplayer.test_split_city_after_seconds;
     test_options.rates_after_seconds = args->multiplayer.test_rates_after_seconds;
+    test_options.drop_room_after_seconds = args->multiplayer.test_drop_room_after_seconds;
     test_options.dump_dir = args->multiplayer.test_dump_dir;
     test_options.dump_from_tick = args->multiplayer.test_dump_from_tick;
     test_options.dump_count = args->multiplayer.test_dump_count;
@@ -647,7 +655,8 @@ static void start_multiplayer(const augustus_args *args)
         }
     }
     if (args->multiplayer.host) {
-        if (!multiplayer_session_host(args->multiplayer.port, args->multiplayer.player_name)) {
+        if (!multiplayer_session_host_game(args->multiplayer.port, args->multiplayer.player_name,
+            args->multiplayer.host_room, args->multiplayer.test_room_code)) {
             SDL_Log("Unable to host a co-op game: the network port could not be opened");
             multiplayer_session_report_start_failure(0);
         }

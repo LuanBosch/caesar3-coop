@@ -14,12 +14,14 @@
 #include "graphics/window.h"
 #include "input/input.h"
 #include "multiplayer/players.h"
+#include "multiplayer/relay.h"
 #include "multiplayer/session.h"
 #include "multiplayer/socket.h"
 #include "translation/translation.h"
 #include "widget/input_box.h"
 #include "window/main_menu.h"
 
+#include <stdio.h>
 #include <string.h>
 
 // All positions are inside the 640x480 dialog area
@@ -330,7 +332,8 @@ static void button_host(const generic_button *button)
         return;
     }
     save_fields(name, 0);
-    if (multiplayer_session_host(0, name)) {
+    // Also asks the relay for a room code, with which the others can join over the internet
+    if (multiplayer_session_host_game(0, name, 1, 0)) {
         follow_session();
     } else {
         show_message(TR_MULTIPLAYER_LOBBY_HOST_FAILED, 1);
@@ -365,10 +368,34 @@ static void join_now(void)
     read_field(data.address, address, sizeof(address));
     data.connecting_frames = 0;
     data.ignore_input_frames = 2;
-    if (multiplayer_session_join(address, 0, name)) {
+    // Five letters and digits are a room code: the host is then reached through the relay
+    char code[MULTIPLAYER_ROOM_CODE_LENGTH + 1];
+    char room_address[32];
+    int is_code = multiplayer_relay_is_code(address, code);
+    if (is_code) {
+        snprintf(room_address, sizeof(room_address), "room:%s", code);
+    }
+    if (multiplayer_session_join(is_code ? room_address : address, 0, name)) {
         follow_session();
     } else {
-        show_message(TR_MULTIPLAYER_LOBBY_JOIN_FAILED, 1);
+        translation_key message = TR_MULTIPLAYER_LOBBY_JOIN_FAILED;
+        if (is_code) {
+            switch (multiplayer_session_join_error()) {
+                case MULTIPLAYER_RELAY_NO_SUCH_ROOM:
+                    message = TR_MULTIPLAYER_LOBBY_CODE_NOT_FOUND;
+                    break;
+                case MULTIPLAYER_RELAY_HOST_AWAY:
+                    message = TR_MULTIPLAYER_LOBBY_CODE_HOST_AWAY;
+                    break;
+                case MULTIPLAYER_RELAY_FULL:
+                    message = TR_MULTIPLAYER_LOBBY_CODE_FULL;
+                    break;
+                default:
+                    message = TR_MULTIPLAYER_LOBBY_CODE_NO_RELAY;
+                    break;
+            }
+        }
+        show_message(message, 1);
         type_in_field(FIELD_ADDRESS);
     }
 }
@@ -410,7 +437,23 @@ static void draw_hosting_background(void)
     } else {
         draw_centered_text(TR_MULTIPLAYER_LOBBY_HOSTING_ALONE, y, FONT_NORMAL_BLACK);
     }
-    y += 36;
+    y += 30;
+
+    // The room code: for players anywhere on the internet
+    const char *room_code = multiplayer_session_room_code();
+    if (*room_code) {
+        int width = lang_text_get_width(CUSTOM_TRANSLATION, TR_MULTIPLAYER_LOBBY_ROOM_CODE, FONT_NORMAL_BLACK) +
+            text_get_width(string_from_ascii(room_code), FONT_LARGE_BLACK);
+        int x = PANEL_X + (PANEL_WIDTH - width) / 2;
+        x += lang_text_draw(CUSTOM_TRANSLATION, TR_MULTIPLAYER_LOBBY_ROOM_CODE, x, y + 8, FONT_NORMAL_BLACK);
+        text_draw(string_from_ascii(room_code), x, y, FONT_LARGE_BLACK, 0);
+        y += 30;
+        y += draw_centered_text(multiplayer_session_room_is_waiting() ?
+            TR_MULTIPLAYER_LOBBY_ROOM_CODE_WAITING : TR_MULTIPLAYER_LOBBY_ROOM_CODE_HELP, y, FONT_NORMAL_BLACK);
+    } else {
+        y += draw_centered_text(TR_MULTIPLAYER_LOBBY_NO_ROOM_CODE, y, FONT_NORMAL_BLACK);
+    }
+    y += 10;
 
     if (*data.addresses) {
         const uint8_t *addresses = string_from_ascii(data.addresses);

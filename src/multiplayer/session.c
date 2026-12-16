@@ -48,12 +48,14 @@
 #include "multiplayer/extra_state.h"
 #include "multiplayer/feed.h"
 #include "multiplayer/players.h"
+#include "multiplayer/relay.h"
 #include "multiplayer/socket.h"
 #include "sound/music.h"
 #include "translation/translation.h"
 #include "widget/minimap.h"
 #include "window/building_info.h"
 #include "window/multiplayer_chat.h"
+#include "window/multiplayer_lobby.h"
 #include "window/multiplayer_players.h"
 #include "graphics/screenshot.h"
 #include "building/properties.h"
@@ -103,6 +105,13 @@
 #define REJOIN_FIRST_TRY_MS 1500
 #define REJOIN_TRY_INTERVAL_MS 4000
 #define REJOIN_CONNECT_TIMEOUT_MS 1200
+// The relay for room codes is further away than a host on the same network
+#define RELAY_CONNECT_TIMEOUT_MS 8000
+#define ROOM_OPEN_TIMEOUT_MS 8000
+#define ROOM_RETRY_INTERVAL_MS 6000
+#define ROOM_RETRY_TIMEOUT_MS 4000
+// What comes before a room code where an address is kept: "room:K7MQP"
+#define ROOM_ADDRESS_PREFIX "room:"
 // A host that says nothing at all for this long is gone, even if the connection still looks open
 #define HOST_GONE_MS 20000
 #define TALK_WINDOW_MS 5000
@@ -283,6 +292,10 @@ static struct {
     } pending_snapshot;
     struct {
         multiplayer_listener *listener;
+        // The room on the relay through which players join with a room code, 0 if there is none
+        multiplayer_relay_room *room;
+        int room_is_lost;
+        time_millis room_next_try;
         peer peers[MULTIPLAYER_MAX_PLAYERS]; // index is the player id, entry 0 is not used
         struct {
             multiplayer_connection *connection;
@@ -324,6 +337,7 @@ static struct {
         int drop_done;
         int split_done;
         int rates_done;
+        int room_drop_done;
         int lends_sent;
         int lines_said;
         int dumps_written;
@@ -1041,28 +1055,75 @@ static void host_close_refused_connections(time_millis now, int close_all)
     }
 }
 
+static void host_take_connection(multiplayer_connection *connection, time_millis now)
+{
+    int slot = 0;
+    for (int i = 1; i < MULTIPLAYER_MAX_PLAYERS; i++) {
+        if (data.host.peers[i].state == PEER_FREE) {
+            slot = i;
+            break;
+        }
+    }
+    if (!slot) {
+        session_log("refused %s: the game is full", multiplayer_socket_remote_address(connection));
+        host_reject(connection, REJECT_FULL);
+        return;
+    }
+    peer *p = &data.host.peers[slot];
+    memset(p, 0, sizeof(peer));
+    p->state = PEER_CONNECTED;
+    p->connection = connection;
+    p->connected_at = now;
+    session_log("connection from %s", multiplayer_socket_remote_address(connection));
+}
+
+// A host whose connection to the relay dropped goes back to its room, so that the room code stays good.
+// The players who were in the room come back by themselves once the host is there again.
+static void host_look_after_room(time_millis now)
+{
+    if (!data.host.room) {
+        return;
+    }
+    if (multiplayer_relay_room_is_open(data.host.room)) {
+        data.host.room_is_lost = 0;
+        return;
+    }
+    if (!data.host.room_is_lost) {
+        data.host.room_is_lost = 1;
+        data.host.room_next_try = now + ROOM_RETRY_INTERVAL_MS;
+        session_log("lost the connection to the relay, room %s waits", multiplayer_relay_room_code(data.host.room));
+        return;
+    }
+    if (now < data.host.room_next_try) {
+        return;
+    }
+    int back = multiplayer_relay_resume_room(data.host.room, ROOM_RETRY_TIMEOUT_MS);
+    if (back > 0) {
+        data.host.room_is_lost = 0;
+        session_log("back in room %s", multiplayer_relay_room_code(data.host.room));
+    } else if (back < 0) {
+        // The relay gave the room up: a new one, with a new code
+        multiplayer_relay_room *room = multiplayer_relay_open_room(ROOM_RETRY_TIMEOUT_MS, 0, 0);
+        if (room) {
+            session_log("room %s is gone, the new room code is %s", multiplayer_relay_room_code(data.host.room),
+                multiplayer_relay_room_code(room));
+            multiplayer_relay_close_room(data.host.room);
+            data.host.room = room;
+            data.host.room_is_lost = 0;
+        }
+    }
+    data.host.room_next_try = time_get_millis() + ROOM_RETRY_INTERVAL_MS;
+}
+
 static void host_accept_connections(time_millis now)
 {
     multiplayer_connection *connection;
     while ((connection = multiplayer_socket_accept(data.host.listener)) != 0) {
-        int slot = 0;
-        for (int i = 1; i < MULTIPLAYER_MAX_PLAYERS; i++) {
-            if (data.host.peers[i].state == PEER_FREE) {
-                slot = i;
-                break;
-            }
-        }
-        if (!slot) {
-            session_log("refused %s: the game is full", multiplayer_socket_remote_address(connection));
-            host_reject(connection, REJECT_FULL);
-            continue;
-        }
-        peer *p = &data.host.peers[slot];
-        memset(p, 0, sizeof(peer));
-        p->state = PEER_CONNECTED;
-        p->connection = connection;
-        p->connected_at = now;
-        session_log("connection from %s", multiplayer_socket_remote_address(connection));
+        host_take_connection(connection, now);
+    }
+    host_look_after_room(now);
+    while ((connection = multiplayer_relay_accept(data.host.room)) != 0) {
+        host_take_connection(connection, now);
     }
 }
 
@@ -1870,6 +1931,20 @@ static void client_send_control_changes(time_millis now)
     }
 }
 
+static multiplayer_relay_error last_join_error;
+
+// Reaches the host: at its address, or through the relay when the address holds a room code
+static multiplayer_connection *connect_to_host(const char *address, int port, int timeout_ms)
+{
+    last_join_error = MULTIPLAYER_RELAY_OK;
+    size_t prefix = strlen(ROOM_ADDRESS_PREFIX);
+    if (strncmp(address, ROOM_ADDRESS_PREFIX, prefix) == 0) {
+        return multiplayer_relay_join(address + prefix,
+            timeout_ms < 2000 ? RELAY_CONNECT_TIMEOUT_MS / 2 : RELAY_CONNECT_TIMEOUT_MS, &last_join_error);
+    }
+    return multiplayer_socket_connect(address, port, timeout_ms);
+}
+
 static void client_send_hello(void)
 {
     static byte_writer writer;
@@ -1906,7 +1981,7 @@ static void client_try_to_rejoin(time_millis now)
     if (now < data.client.rejoin_next_try) {
         return;
     }
-    multiplayer_connection *connection = multiplayer_socket_connect(data.client.address, data.client.port,
+    multiplayer_connection *connection = connect_to_host(data.client.address, data.client.port,
         REJOIN_CONNECT_TIMEOUT_MS);
     if (!connection) {
         data.client.rejoin_next_try = time_get_millis() + REJOIN_TRY_INTERVAL_MS;
@@ -2436,7 +2511,7 @@ static void test_shots_step(void)
     }
     // A mouse that rests on the edge of the window would scroll the map away under the pictures
     mouse_set_position(screen_width() / 2, screen_height() / 2);
-    if (stage >= 27 || now - started < (time_millis) (12000 + stage * 2000)) {
+    if (stage >= 29 || now - started < (time_millis) (12000 + stage * 2000)) {
         return;
     }
     building *b;
@@ -2525,10 +2600,16 @@ static void test_shots_step(void)
             window_advisors_show_advisor(ADVISOR_RATINGS);
             break;
         case 26:
+            // The co-op window of the main menu: for the host, the room code and the addresses
+            window_city_show();
+            window_multiplayer_lobby_show();
+            break;
+        case 28:
             window_city_show();
             break;
         case 23:
         case 25:
+        case 27:
         case 1:
         case 3:
         case 5:
@@ -2915,6 +2996,13 @@ static void run_test_hooks(time_millis now)
         session_log("TEST: the east half of the city goes to player 1");
         multiplayer_command_issue(MULTIPLAYER_COMMAND_TEST_SPLIT_CITY, 1, &player);
     }
+    if (data.have_state && data.role == MULTIPLAYER_ROLE_HOST && options->drop_room_after_seconds > 0 &&
+        !data.test.room_drop_done && data.host.room &&
+        now - data.started_at > (time_millis) options->drop_room_after_seconds * 1000) {
+        data.test.room_drop_done = 1;
+        session_log("TEST: the host's connection to the relay breaks");
+        multiplayer_relay_test_break_room(data.host.room);
+    }
     if (data.have_state && options->rates_after_seconds > 0 && !data.test.rates_done &&
         now - data.started_at > (time_millis) options->rates_after_seconds * 1000) {
         data.test.rates_done = 1;
@@ -3049,6 +3137,11 @@ static void start_common(multiplayer_role role, const char *player_name)
 
 int multiplayer_session_host(int port, const char *player_name)
 {
+    return multiplayer_session_host_game(port, player_name, 0, 0);
+}
+
+int multiplayer_session_host_game(int port, const char *player_name, int with_room_code, const char *test_room_code)
+{
     multiplayer_session_stop();
     multiplayer_listener *listener = multiplayer_socket_listen(port > 0 ? port : MULTIPLAYER_DEFAULT_PORT);
     if (!listener) {
@@ -3060,13 +3153,37 @@ int multiplayer_session_host(int port, const char *player_name)
     data.host.city_active = is_city_window();
     data.host.last_schedule = time_get_millis();
     session_log("hosting on port %d, version %s", port > 0 ? port : MULTIPLAYER_DEFAULT_PORT, system_version());
+    if (with_room_code) {
+        // Players can then also join over the internet, with a code instead of an address
+        data.host.room = multiplayer_relay_open_room(ROOM_OPEN_TIMEOUT_MS, test_room_code, 0);
+        if (data.host.room) {
+            session_log("room code %s", multiplayer_relay_room_code(data.host.room));
+        } else {
+            session_log("no room code: the relay could not be reached");
+        }
+    }
     return 1;
+}
+
+const char *multiplayer_session_room_code(void)
+{
+    return data.role == MULTIPLAYER_ROLE_HOST && data.host.room ? multiplayer_relay_room_code(data.host.room) : "";
+}
+
+int multiplayer_session_room_is_waiting(void)
+{
+    return data.role == MULTIPLAYER_ROLE_HOST && data.host.room && data.host.room_is_lost;
+}
+
+multiplayer_relay_error multiplayer_session_join_error(void)
+{
+    return last_join_error;
 }
 
 int multiplayer_session_join(const char *address, int port, const char *player_name)
 {
     multiplayer_session_stop();
-    multiplayer_connection *connection = multiplayer_socket_connect(address,
+    multiplayer_connection *connection = connect_to_host(address,
         port > 0 ? port : MULTIPLAYER_DEFAULT_PORT, CONNECT_TIMEOUT_MS);
     if (!connection) {
         return 0;
@@ -3091,6 +3208,7 @@ void multiplayer_session_stop(void)
         }
         host_close_refused_connections(0, 1);
         multiplayer_socket_close_listener(data.host.listener);
+        multiplayer_relay_close_room(data.host.room);
         memset(&data.host, 0, sizeof(data.host));
     } else if (data.role == MULTIPLAYER_ROLE_CLIENT) {
         multiplayer_socket_close(data.client.connection);

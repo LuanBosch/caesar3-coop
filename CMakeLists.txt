@@ -478,6 +478,8 @@ set(MULTIPLAYER_FILES
     ${PROJECT_SOURCE_DIR}/src/multiplayer/players.c
     ${PROJECT_SOURCE_DIR}/src/multiplayer/session.c
     ${PROJECT_SOURCE_DIR}/src/multiplayer/socket.c
+    ${PROJECT_SOURCE_DIR}/src/multiplayer/wslink.c
+    ${PROJECT_SOURCE_DIR}/src/multiplayer/relay.c
     ${PROJECT_SOURCE_DIR}/src/multiplayer/test.c
     ${PROJECT_SOURCE_DIR}/src/multiplayer/update.c
 )
@@ -1186,7 +1188,13 @@ else()
     endif()
 
     if(WIN32)
-       target_link_libraries(${SHORT_NAME} dbghelp shlwapi ws2_32)
+       # winhttp: the websocket of Windows, for room codes (src/multiplayer/wslink.c)
+       target_link_libraries(${SHORT_NAME} dbghelp shlwapi ws2_32 winhttp)
+    endif()
+
+    if(APPLE)
+       # The TLS of macOS, for room codes (src/multiplayer/wslink.c)
+       target_link_libraries(${SHORT_NAME} "-framework Security" "-framework CoreFoundation")
     endif()
 
     if(UNIX AND NOT APPLE)

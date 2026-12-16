@@ -69,6 +69,9 @@ struct multiplayer_listener {
 
 struct multiplayer_connection {
     socket_handle handle;
+    // Set when the bytes travel some other way than by a socket of this connection
+    const multiplayer_transport *transport;
+    void *transport_context;
     int open;
     char remote[80];
     struct {
@@ -139,6 +142,22 @@ static multiplayer_connection *create_connection(socket_handle handle, const cha
     snprintf(connection->remote, sizeof(connection->remote), "%s", remote);
     set_non_blocking(handle);
     set_no_delay(handle);
+    return connection;
+}
+
+multiplayer_connection *multiplayer_socket_from_transport(const multiplayer_transport *transport, void *context,
+    const char *remote)
+{
+    multiplayer_connection *connection = calloc(1, sizeof(multiplayer_connection));
+    if (!connection) {
+        transport->close(context);
+        return 0;
+    }
+    connection->handle = INVALID_HANDLE;
+    connection->transport = transport;
+    connection->transport_context = context;
+    connection->open = 1;
+    snprintf(connection->remote, sizeof(connection->remote), "%s", remote);
     return connection;
 }
 
@@ -288,8 +307,13 @@ static void mark_closed(multiplayer_connection *connection)
 {
     if (connection->open) {
         connection->open = 0;
-        close_handle(connection->handle);
-        connection->handle = INVALID_HANDLE;
+        if (connection->transport) {
+            connection->transport->close(connection->transport_context);
+            connection->transport_context = 0;
+        } else {
+            close_handle(connection->handle);
+            connection->handle = INVALID_HANDLE;
+        }
     }
 }
 
@@ -319,6 +343,18 @@ static void flush_outgoing(multiplayer_connection *connection)
     while (connection->open && connection->out.offset < connection->out.size) {
         size_t remaining = connection->out.size - connection->out.offset;
         int chunk = remaining > 1024 * 1024 ? 1024 * 1024 : (int) remaining;
+        if (connection->transport) {
+            int taken = connection->transport->send(connection->transport_context,
+                connection->out.data + connection->out.offset, chunk);
+            if (taken > 0) {
+                connection->out.offset += (size_t) taken;
+                continue;
+            }
+            if (taken < 0) {
+                mark_closed(connection);
+            }
+            break;
+        }
         int sent = (int) send(connection->handle, (const char *) connection->out.data + connection->out.offset,
             (socket_size) chunk, SEND_FLAGS);
         if (sent > 0) {
@@ -355,6 +391,19 @@ static void read_incoming(multiplayer_connection *connection)
             break;
         }
         size_t space = connection->in.capacity - connection->in.size;
+        if (connection->transport) {
+            int arrived = connection->transport->receive(connection->transport_context,
+                connection->in.data + connection->in.size, (int) (space > 1024 * 1024 ? 1024 * 1024 : space));
+            if (arrived > 0) {
+                connection->in.size += (size_t) arrived;
+                received_total += (size_t) arrived;
+                continue;
+            }
+            if (arrived < 0) {
+                mark_closed(connection);
+            }
+            break;
+        }
         int received = (int) recv(connection->handle, (char *) connection->in.data + connection->in.size,
             (socket_size) (space > 1024 * 1024 ? 1024 * 1024 : space), 0);
         if (received > 0) {

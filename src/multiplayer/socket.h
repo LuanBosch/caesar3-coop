@@ -83,6 +83,27 @@ size_t multiplayer_socket_pending_send_size(const multiplayer_connection *connec
 void multiplayer_socket_close(multiplayer_connection *connection);
 
 /**
+ * A way for bytes to travel that is not a TCP socket of the connection itself: through a relay, for example
+ */
+typedef struct {
+    /** Takes bytes to send. Returns how many it took (0 if none right now), -1 if the connection is gone. */
+    int (*send)(void *context, const uint8_t *data, int size);
+    /** Gives bytes that arrived. Returns how many (0 if none right now), -1 if the connection is gone. */
+    int (*receive)(void *context, uint8_t *data, int size);
+    /** This side closes the connection. The context is not used after this call. */
+    void (*close)(void *context);
+} multiplayer_transport;
+
+/**
+ * Makes a connection whose bytes travel by the given transport. It exchanges the same messages as a
+ * connection with a socket.
+ * @param remote Text that names the other side, for display
+ * @return Connection or 0 on failure; the transport is then closed
+ */
+multiplayer_connection *multiplayer_socket_from_transport(const multiplayer_transport *transport, void *context,
+    const char *remote);
+
+/**
  * Lists the IPv4 addresses of this computer, for the host to pass on to the other players.
  * Addresses that only work on this computer itself (127.x) or that mean "no network" (169.254.x)
  * are left out. Home network addresses (192.168.x, 10.x) come first, then 100.x addresses

@@ -33,6 +33,11 @@ typedef struct {
         int test_talk;
         int test_split_city_after_seconds;
         int test_rates_after_seconds;
+        int host_room;
+        int test_drop_room_after_seconds;
+        const char *test_room_code;
+        const char *relay_url;
+        int relay_own_code;
         const char *test_dump_dir;
         int test_dump_from_tick;
         int test_dump_count;

@@ -2,6 +2,7 @@
 #define MULTIPLAYER_SESSION_H
 
 #include "multiplayer/command.h"
+#include "multiplayer/relay.h"
 
 #include <stdint.h>
 
@@ -44,6 +45,7 @@ typedef struct {
     int drop_after_seconds;      /**< Breaks this player's connection to the host once, to exercise rejoining */
     int talk;                    /**< Sends a chat line and a map marker now and then */
     int split_city_after_seconds; /**< Host: gives the east half of the city to player 1 after this many seconds */
+    int drop_room_after_seconds; /**< Host: breaks its connection to the relay for room codes once */
     int rates_after_seconds;     /**< Sets the tax rate and wages of the own town: generous for players 0 and 2,
                                       harsh for players 1 and 3 */
     const char *dump_dir;        /**< Writes the whole city state to sub folders of this folder, see below */
@@ -72,7 +74,32 @@ void multiplayer_session_set_test_options(const multiplayer_session_test_options
 int multiplayer_session_host(int port, const char *player_name);
 
 /**
+ * Starts hosting, and if asked also opens a room on the relay, so that players can join over the internet
+ * with a room code instead of an address. Hosting works without the room if the relay cannot be reached.
+ * @param with_room_code 1 to ask the relay for a room code
+ * @param test_room_code For the tests: the code to ask for, 0 otherwise
+ * @return 1 on success, 0 if the port could not be opened
+ */
+int multiplayer_session_host_game(int port, const char *player_name, int with_room_code, const char *test_room_code);
+
+/**
+ * @return The room code players can join this host with, empty if there is none
+ */
+const char *multiplayer_session_room_code(void);
+
+/**
+ * @return 1 if the host has a room but has lost the connection to the relay for now
+ */
+int multiplayer_session_room_is_waiting(void);
+
+/**
+ * @return Why the last attempt to join with a room code failed
+ */
+multiplayer_relay_error multiplayer_session_join_error(void);
+
+/**
  * Joins a hosted game. The host's city is loaded as soon as it arrives.
+ * @param address The address of the host, or "room:" followed by a room code to go through the relay
  * @return 1 if the connection was made, 0 otherwise
  */
 int multiplayer_session_join(const char *address, int port, const char *player_name);

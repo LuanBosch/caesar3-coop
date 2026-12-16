@@ -208,6 +208,13 @@ static void draw_foreground(void)
     outer_panel_draw(PANEL_X, data.panel_y, PANEL_WIDTH_BLOCKS, data.panel_height_blocks);
     lang_text_draw_centered(CUSTOM_TRANSLATION, TR_MULTIPLAYER_PLAYERS_TITLE, PANEL_X, data.panel_y + 16,
         PANEL_WIDTH, FONT_LARGE_BLACK);
+    // The room code, for the host to tell a player who wants to join
+    const char *room_code = multiplayer_session_room_code();
+    if (*room_code) {
+        int width = lang_text_draw(CUSTOM_TRANSLATION, TR_MULTIPLAYER_PLAYERS_ROOM_CODE, TEXT_X, data.panel_y + 22,
+            FONT_NORMAL_BLACK);
+        text_draw(string_from_ascii(room_code), TEXT_X + width, data.panel_y + 22, FONT_NORMAL_BLACK, 0);
+    }
 
     int header_y = data.panel_y + 60;
     lang_text_draw(CUSTOM_TRANSLATION, TR_MULTIPLAYER_PLAYERS_HEADER_PLAYER, TEXT_X, header_y, FONT_NORMAL_BLACK);

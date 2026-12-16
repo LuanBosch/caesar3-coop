@@ -48,6 +48,15 @@ jobs:
         run: |
           cc -arch x86_64 -std=c99 -Wall -Wextra -Isrc .ci_scripts/coop_socket_test.c src/multiplayer/socket.c -o socket_test_intel
           ./socket_test_intel 28378
+      - name: Room code test against the relay (Apple Silicon)
+        run: |
+          cc -std=gnu99 -Wall -Wextra -Isrc .ci_scripts/coop_relay_test.c src/multiplayer/wslink.c -framework Security -framework CoreFoundation -o relay_test
+          ./relay_test wss://caesar3-coop-relay.luanbosch123.workers.dev
+      - name: Room code test against the relay as an Intel program
+        continue-on-error: true
+        run: |
+          cc -arch x86_64 -std=gnu99 -Wall -Wextra -Isrc .ci_scripts/coop_relay_test.c src/multiplayer/wslink.c -framework Security -framework CoreFoundation -o relay_test_intel
+          ./relay_test_intel wss://caesar3-coop-relay.luanbosch123.workers.dev
       - name: Cache dependencies
         uses: actions/cache@v6
         with:

@@ -58,3 +58,7 @@ ext/SDL2/*.zip
 ext/SDL2/*.tar.gz
 
 res/augustus.icns
+
+# The relay for room codes: what wrangler keeps while it runs on this computer
+relay/.wrangler/
+relay/node_modules/

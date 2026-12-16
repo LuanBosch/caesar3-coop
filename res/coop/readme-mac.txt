@@ -97,14 +97,16 @@ The host:
 2. Type your name and click "Host a game".
    If the Mac asks whether the app may accept incoming network connections,
    click "Allow".
-3. The screen shows the addresses of your computer. Tell the others which
-   one to use (see CONNECTING below).
+3. The screen shows a room code of five letters and digits, and the
+   addresses of your computer. Tell the others the room code, or an
+   address (see CONNECTING below).
 4. Go back to the main menu and start a mission or load a saved game,
    as you always do. Everybody who has joined gets the city automatically.
 
 Everybody else:
 1. On the main menu click "Co-op game".
-2. Type your name and the host's address, then click "Join a game".
+2. Type your name and the host's room code (or address), then click
+   "Join a game".
 3. Wait. As soon as the host has opened a city it appears on your screen.
    You can also join while the host is already playing.
 
@@ -114,10 +116,23 @@ get your own purse back when you play again another day.
 
 CONNECTING
 ----------
-Same house, same Wi-Fi:
-   Use the host's address that starts with 192.168. or 10.
+Over the internet (the easy way):
+   Use the room code on the host's screen. There is nothing to install and
+   nothing to set up on a router. The code is new every time somebody
+   hosts; during the game the host finds it in the Co-op menu. The letters
+   I and O and the digits 0 and 1 are never part of a code.
+   A room code goes through a small service on the internet. A joiner's
+   click therefore takes about a third of a second to show; the host has
+   no such delay. Everybody needs a working internet connection, and the
+   game talks to the service encrypted.
+   If a connection drops, the game puts it back by itself: a joiner comes
+   back into the game, and a host gets the same room code back.
 
-Over the internet (the easy way, recommended):
+Same house, same Wi-Fi:
+   Use the host's address that starts with 192.168. or 10. That is quicker
+   than a room code.
+
+Over the internet without that delay:
    Everybody installs the free program Tailscale (tailscale.com; on a Mac it
    is also in the App Store) and signs in. The host invites the others to
    their Tailscale network ("Share" or "Invite users" on the Tailscale
@@ -231,6 +246,11 @@ minute.
 
 IF SOMETHING GOES WRONG
 -----------------------
+"Nobody is hosting a game with that room code"
+   Check the code with the host. It changes every time somebody hosts.
+"No room code" on the host's screen
+   The game could not reach the internet service for room codes. Check the
+   internet connection and host again, or let the others join by address.
 "Nobody is hosting at that address"
    Check the address, check that the host clicked "Host a game" first, and
    that the host's firewall allowed the game.

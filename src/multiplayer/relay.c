@@ -1,0 +1,471 @@
+#include "relay.h"
+
+#include "multiplayer/wslink.h"
+
+#include <ctype.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef _WIN32
+#include <windows.h>
+#define sleep_ms(ms) Sleep(ms)
+#else
+#include <unistd.h>
+#define sleep_ms(ms) usleep((ms) * 1000)
+#endif
+
+// The relay that the game uses unless it is told otherwise: a Cloudflare Worker, see the folder "relay"
+#define DEFAULT_RELAY_URL "wss://caesar3-coop-relay.luanbosch123.workers.dev"
+
+// The same letters and digits as the relay uses: no I, O, 0 or 1
+#define CODE_CHARS "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+
+#define MAX_ROOM_PEERS 16
+#define CHUNK_SIZE 30000
+// When this much waits to be sent, nothing more is taken until some of it has left
+#define SEND_QUEUE_LIMIT (8 * 1024 * 1024)
+
+typedef struct {
+    uint8_t *data;
+    size_t size;
+    size_t offset;
+    size_t capacity;
+} byte_queue;
+
+typedef struct {
+    multiplayer_relay_room *room;
+    int id;       // the number the relay gave this player, 0 if the slot is free
+    int gone;     // the player left, or the room lost its connection to the relay
+    int accepted; // the session has a connection for this player
+    byte_queue in;
+} room_peer;
+
+struct multiplayer_relay_room {
+    multiplayer_wslink *link;
+    char code[MULTIPLAYER_ROOM_CODE_LENGTH + 1];
+    char token[64];
+    room_peer peers[MAX_ROOM_PEERS];
+};
+
+typedef struct {
+    multiplayer_wslink *link;
+    byte_queue in;
+} room_client;
+
+static char relay_url[256];
+
+void multiplayer_relay_set_url(const char *url)
+{
+    snprintf(relay_url, sizeof(relay_url), "%s", url ? url : "");
+    // No slash at the end: the paths are added with one
+    size_t length = strlen(relay_url);
+    while (length > 0 && relay_url[length - 1] == '/') {
+        relay_url[--length] = 0;
+    }
+}
+
+const char *multiplayer_relay_url(void)
+{
+    return relay_url[0] ? relay_url : DEFAULT_RELAY_URL;
+}
+
+int multiplayer_relay_is_code(const char *text, char *code)
+{
+    if (!text) {
+        return 0;
+    }
+    while (*text == ' ') {
+        text++;
+    }
+    size_t length = strlen(text);
+    while (length > 0 && text[length - 1] == ' ') {
+        length--;
+    }
+    if (length != MULTIPLAYER_ROOM_CODE_LENGTH) {
+        return 0;
+    }
+    char tidy[MULTIPLAYER_ROOM_CODE_LENGTH + 1];
+    for (size_t i = 0; i < length; i++) {
+        tidy[i] = (char) toupper((unsigned char) text[i]);
+        if (!strchr(CODE_CHARS, tidy[i])) {
+            return 0;
+        }
+    }
+    tidy[length] = 0;
+    if (code) {
+        memcpy(code, tidy, sizeof(tidy));
+    }
+    return 1;
+}
+
+static int queue_append(byte_queue *queue, const uint8_t *data, size_t size)
+{
+    if (queue->offset > 0 && queue->offset == queue->size) {
+        queue->offset = 0;
+        queue->size = 0;
+    }
+    if (queue->size + size > queue->capacity) {
+        size_t capacity = queue->capacity ? queue->capacity : 16384;
+        while (capacity < queue->size + size) {
+            capacity *= 2;
+        }
+        uint8_t *grown = realloc(queue->data, capacity);
+        if (!grown) {
+            return 0;
+        }
+        queue->data = grown;
+        queue->capacity = capacity;
+    }
+    memcpy(queue->data + queue->size, data, size);
+    queue->size += size;
+    return 1;
+}
+
+static int queue_take(byte_queue *queue, uint8_t *data, int size)
+{
+    size_t waiting = queue->size - queue->offset;
+    size_t taken = waiting < (size_t) size ? waiting : (size_t) size;
+    if (taken) {
+        memcpy(data, queue->data + queue->offset, taken);
+        queue->offset += taken;
+        if (queue->offset == queue->size) {
+            queue->offset = 0;
+            queue->size = 0;
+        }
+    }
+    return (int) taken;
+}
+
+static void queue_free(byte_queue *queue)
+{
+    free(queue->data);
+    memset(queue, 0, sizeof(*queue));
+}
+
+// --- the host's side ---
+
+static room_peer *peer_with_id(multiplayer_relay_room *room, int id)
+{
+    for (int i = 0; i < MAX_ROOM_PEERS; i++) {
+        if (id > 0 && room->peers[i].id == id) {
+            return &room->peers[i];
+        }
+    }
+    return 0;
+}
+
+static void send_drop(multiplayer_relay_room *room, int id)
+{
+    char text[24];
+    int length = snprintf(text, sizeof(text), "DROP %d", id);
+    multiplayer_wslink_send(room->link, 1, text, (size_t) length);
+}
+
+// Takes in what the relay sent: players who came and went, and the bytes of the players
+static void pump_room(multiplayer_relay_room *room)
+{
+    int is_text;
+    const uint8_t *data;
+    size_t size;
+    while (multiplayer_wslink_receive(room->link, &is_text, &data, &size)) {
+        if (is_text) {
+            int id = 0;
+            if (sscanf((const char *) data, "JOIN %d", &id) == 1 && id > 0) {
+                room_peer *peer = 0;
+                for (int i = 0; i < MAX_ROOM_PEERS && !peer; i++) {
+                    if (!room->peers[i].id) {
+                        peer = &room->peers[i];
+                    }
+                }
+                if (peer) {
+                    queue_free(&peer->in);
+                    peer->room = room;
+                    peer->id = id;
+                    peer->gone = 0;
+                    peer->accepted = 0;
+                } else {
+                    send_drop(room, id);
+                }
+            } else if (sscanf((const char *) data, "LEFT %d", &id) == 1) {
+                room_peer *peer = peer_with_id(room, id);
+                if (peer) {
+                    peer->gone = 1;
+                }
+            }
+        } else if (size >= 2) {
+            room_peer *peer = peer_with_id(room, data[0]);
+            if (peer && !peer->gone && !queue_append(&peer->in, data + 1, size - 1)) {
+                peer->gone = 1;
+            }
+        }
+    }
+    if (!multiplayer_wslink_is_open(room->link)) {
+        for (int i = 0; i < MAX_ROOM_PEERS; i++) {
+            room->peers[i].gone = 1;
+        }
+    }
+}
+
+static int host_send(void *context, const uint8_t *data, int size)
+{
+    room_peer *peer = context;
+    multiplayer_relay_room *room = peer->room;
+    if (peer->gone || !multiplayer_wslink_is_open(room->link)) {
+        return -1;
+    }
+    if (multiplayer_wslink_pending_send_size(room->link) > SEND_QUEUE_LIMIT) {
+        return 0;
+    }
+    uint8_t message[CHUNK_SIZE + 1];
+    int chunk = size > CHUNK_SIZE ? CHUNK_SIZE : size;
+    message[0] = (uint8_t) peer->id;
+    memcpy(message + 1, data, (size_t) chunk);
+    return multiplayer_wslink_send(room->link, 0, message, (size_t) chunk + 1) ? chunk : -1;
+}
+
+static int host_receive(void *context, uint8_t *data, int size)
+{
+    room_peer *peer = context;
+    pump_room(peer->room);
+    int taken = queue_take(&peer->in, data, size);
+    if (taken > 0) {
+        return taken;
+    }
+    return peer->gone ? -1 : 0;
+}
+
+static void host_close(void *context)
+{
+    room_peer *peer = context;
+    multiplayer_relay_room *room = peer->room;
+    if (!peer->gone && multiplayer_wslink_is_open(room->link)) {
+        send_drop(room, peer->id);
+    }
+    queue_free(&peer->in);
+    peer->id = 0;
+    peer->gone = 0;
+    peer->accepted = 0;
+}
+
+static const multiplayer_transport host_transport = { host_send, host_receive, host_close };
+
+static multiplayer_relay_error error_for_status(int status)
+{
+    switch (status) {
+        case 404:
+            return MULTIPLAYER_RELAY_NO_SUCH_ROOM;
+        case 503:
+            return MULTIPLAYER_RELAY_HOST_AWAY;
+        case 409:
+            return MULTIPLAYER_RELAY_FULL;
+        default:
+            return MULTIPLAYER_RELAY_UNREACHABLE;
+    }
+}
+
+// Opens the host's connection and waits for the relay to name the room
+static multiplayer_wslink *open_host_link(const char *url, int timeout_ms, char *code, char *token, int *status)
+{
+    multiplayer_wslink *link = multiplayer_wslink_open(url, timeout_ms, status);
+    if (!link) {
+        return 0;
+    }
+    for (int waited = 0; waited < timeout_ms; waited += 5) {
+        int is_text;
+        const uint8_t *data;
+        size_t size;
+        if (multiplayer_wslink_receive(link, &is_text, &data, &size)) {
+            char format[32];
+            snprintf(format, sizeof(format), "ROOM %%%ds %%63s", MULTIPLAYER_ROOM_CODE_LENGTH);
+            if (is_text && sscanf((const char *) data, format, code, token) == 2) {
+                return link;
+            }
+            break;
+        }
+        if (!multiplayer_wslink_is_open(link)) {
+            break;
+        }
+        sleep_ms(5);
+    }
+    multiplayer_wslink_close(link);
+    *status = 0;
+    return 0;
+}
+
+multiplayer_relay_room *multiplayer_relay_open_room(int timeout_ms, const char *wanted_code,
+    multiplayer_relay_error *error)
+{
+    multiplayer_relay_room *room = calloc(1, sizeof(multiplayer_relay_room));
+    char url[400];
+    char code[MULTIPLAYER_ROOM_CODE_LENGTH + 1];
+    if (multiplayer_relay_is_code(wanted_code, code)) {
+        snprintf(url, sizeof(url), "%s/v1/host?code=%s", multiplayer_relay_url(), code);
+    } else {
+        snprintf(url, sizeof(url), "%s/v1/host", multiplayer_relay_url());
+    }
+    int status = 0;
+    if (room) {
+        room->link = open_host_link(url, timeout_ms, room->code, room->token, &status);
+    }
+    if (!room || !room->link) {
+        if (error) {
+            *error = status == 409 ? MULTIPLAYER_RELAY_FULL : MULTIPLAYER_RELAY_UNREACHABLE;
+        }
+        free(room);
+        return 0;
+    }
+    if (error) {
+        *error = MULTIPLAYER_RELAY_OK;
+    }
+    return room;
+}
+
+const char *multiplayer_relay_room_code(const multiplayer_relay_room *room)
+{
+    return room ? room->code : "";
+}
+
+int multiplayer_relay_room_is_open(multiplayer_relay_room *room)
+{
+    if (!room) {
+        return 0;
+    }
+    pump_room(room);
+    return multiplayer_wslink_is_open(room->link);
+}
+
+int multiplayer_relay_resume_room(multiplayer_relay_room *room, int timeout_ms)
+{
+    if (!room) {
+        return -1;
+    }
+    char url[400];
+    snprintf(url, sizeof(url), "%s/v1/host/%s?token=%s", multiplayer_relay_url(), room->code, room->token);
+    char code[MULTIPLAYER_ROOM_CODE_LENGTH + 1];
+    char token[64];
+    int status = 0;
+    multiplayer_wslink *link = open_host_link(url, timeout_ms, code, token, &status);
+    if (!link) {
+        return status == 404 ? -1 : 0;
+    }
+    multiplayer_wslink_close(room->link);
+    room->link = link;
+    // Whoever was in the room lost the connection with it
+    for (int i = 0; i < MAX_ROOM_PEERS; i++) {
+        room->peers[i].gone = 1;
+    }
+    return 1;
+}
+
+multiplayer_connection *multiplayer_relay_accept(multiplayer_relay_room *room)
+{
+    if (!room) {
+        return 0;
+    }
+    pump_room(room);
+    for (int i = 0; i < MAX_ROOM_PEERS; i++) {
+        room_peer *peer = &room->peers[i];
+        if (peer->id && !peer->accepted) {
+            peer->accepted = 1;
+            char remote[80];
+            snprintf(remote, sizeof(remote), "room %s, connection %d", room->code, peer->id);
+            return multiplayer_socket_from_transport(&host_transport, peer, remote);
+        }
+    }
+    return 0;
+}
+
+void multiplayer_relay_test_break_room(multiplayer_relay_room *room)
+{
+    if (room) {
+        multiplayer_wslink_break(room->link);
+    }
+}
+
+void multiplayer_relay_close_room(multiplayer_relay_room *room)
+{
+    if (!room) {
+        return;
+    }
+    for (int i = 0; i < MAX_ROOM_PEERS; i++) {
+        queue_free(&room->peers[i].in);
+    }
+    multiplayer_wslink_close(room->link);
+    free(room);
+}
+
+// --- a joiner's side ---
+
+static int client_send(void *context, const uint8_t *data, int size)
+{
+    room_client *client = context;
+    if (!multiplayer_wslink_is_open(client->link)) {
+        return -1;
+    }
+    if (multiplayer_wslink_pending_send_size(client->link) > SEND_QUEUE_LIMIT) {
+        return 0;
+    }
+    int chunk = size > CHUNK_SIZE ? CHUNK_SIZE : size;
+    return multiplayer_wslink_send(client->link, 0, data, (size_t) chunk) ? chunk : -1;
+}
+
+static int client_receive(void *context, uint8_t *data, int size)
+{
+    room_client *client = context;
+    int is_text;
+    const uint8_t *message;
+    size_t message_size;
+    int failed = 0;
+    while (!failed && multiplayer_wslink_receive(client->link, &is_text, &message, &message_size)) {
+        if (!is_text && message_size) {
+            failed = !queue_append(&client->in, message, message_size);
+        }
+    }
+    int taken = queue_take(&client->in, data, size);
+    if (taken > 0) {
+        return taken;
+    }
+    return failed || !multiplayer_wslink_is_open(client->link) ? -1 : 0;
+}
+
+static void client_close(void *context)
+{
+    room_client *client = context;
+    multiplayer_wslink_close(client->link);
+    queue_free(&client->in);
+    free(client);
+}
+
+static const multiplayer_transport client_transport = { client_send, client_receive, client_close };
+
+multiplayer_connection *multiplayer_relay_join(const char *code, int timeout_ms, multiplayer_relay_error *error)
+{
+    char tidy[MULTIPLAYER_ROOM_CODE_LENGTH + 1];
+    if (!multiplayer_relay_is_code(code, tidy)) {
+        if (error) {
+            *error = MULTIPLAYER_RELAY_NO_SUCH_ROOM;
+        }
+        return 0;
+    }
+    char url[400];
+    snprintf(url, sizeof(url), "%s/v1/join/%s", multiplayer_relay_url(), tidy);
+    int status = 0;
+    room_client *client = calloc(1, sizeof(room_client));
+    if (client) {
+        client->link = multiplayer_wslink_open(url, timeout_ms, &status);
+    }
+    if (!client || !client->link) {
+        if (error) {
+            *error = error_for_status(status);
+        }
+        free(client);
+        return 0;
+    }
+    if (error) {
+        *error = MULTIPLAYER_RELAY_OK;
+    }
+    char remote[80];
+    snprintf(remote, sizeof(remote), "room %s", tidy);
+    return multiplayer_socket_from_transport(&client_transport, client, remote);
+}

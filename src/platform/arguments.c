@@ -202,6 +202,19 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
         } else if (strcmp(argv[i], "--mp-test-rates") == 0 && i + 1 < argc) {
             output_args->multiplayer.test_rates_after_seconds = strtol(argv[i + 1], 0, 10);
             i++;
+        } else if (strcmp(argv[i], "--mp-test-drop-room") == 0 && i + 1 < argc) {
+            output_args->multiplayer.test_drop_room_after_seconds = strtol(argv[i + 1], 0, 10);
+            i++;
+        } else if (strcmp(argv[i], "--mp-room") == 0) {
+            output_args->multiplayer.host_room = 1;
+        } else if (strcmp(argv[i], "--mp-test-room-code") == 0 && i + 1 < argc) {
+            output_args->multiplayer.test_room_code = argv[i + 1];
+            i++;
+        } else if (strcmp(argv[i], "--coop-relay-url") == 0 && i + 1 < argc) {
+            output_args->multiplayer.relay_url = argv[i + 1];
+            i++;
+        } else if (strcmp(argv[i], "--coop-relay-own-code") == 0) {
+            output_args->multiplayer.relay_own_code = 1;
         } else if (strcmp(argv[i], "--mp-test-talk") == 0) {
             output_args->multiplayer.test_talk = 1;
         } else if (strcmp(argv[i], "--mp-test-win-at") == 0 && i + 1 < argc) {
