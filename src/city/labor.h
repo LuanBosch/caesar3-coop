@@ -1,6 +1,8 @@
 #ifndef CITY_LABOR_H
 #define CITY_LABOR_H
 
+#include "core/buffer.h"
+
 typedef struct {
     int workers_needed;
     int workers_allocated;
@@ -40,5 +42,28 @@ int city_labor_max_selectable_priority(int category);
  * every computer in a co-op game continues from the same values.
  */
 void city_labor_reset_unsaved_state(void);
+
+/**
+ * Co-op: the labour priorities every player chose for their own town. Kept with the players' data in the saved game.
+ */
+void city_labor_save_town_priorities(buffer *buf);
+void city_labor_load_town_priorities(buffer *buf);
+
+/**
+ * Co-op: the saved game holds no priorities of the towns (a game for one, or an older co-op version):
+ * every town starts with the priorities of the city
+ */
+void city_labor_forget_town_priorities(void);
+
+/**
+ * Co-op: the part of a sum over all workers of the map that falls on the town of the player a screen is
+ * shown to. In a game for one, and for the simulation, the whole sum.
+ */
+int city_labor_share_of_own_town(int amount);
+
+/**
+ * Co-op: the workforce of one player's town as it was last handed out, for tests and for the Players window
+ */
+void city_labor_get_town_figures(int town, int *available, int *employed, int *missing);
 
 #endif // CITY_LABOR_H

@@ -1,5 +1,7 @@
 #include "finance.h"
 
+#include "city/labor.h"
+
 #include "building/building.h"
 #include "building/count.h"
 #include "building/highway_station.h"
@@ -139,7 +141,8 @@ int city_finance_estimated_tax_income(void)
 
 int city_finance_estimated_wages(void)
 {
-    return city_data.finance.estimated_wages;
+    // Co-op: a screen shows the wages of the player's own town
+    return city_labor_share_of_own_town(city_data.finance.estimated_wages);
 }
 
 void city_finance_process_import(int price)

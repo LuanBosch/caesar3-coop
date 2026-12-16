@@ -11,8 +11,14 @@
 #include "core/calc.h"
 #include "core/random.h"
 #include "game/time.h"
+#include "multiplayer/command.h"
+#include "multiplayer/players.h"
+#include "multiplayer/session.h"
 #include "scenario/data.h"
 #include "scenario/property.h"
+
+#include <stdint.h>
+#include <string.h>
 
 #define PLEB_PERCENTAGE 45
 
@@ -144,9 +150,43 @@ static struct {
     {LABOR_CATEGORY_GOVERNANCE_RELIGION, 1},
 };
 
+// Co-op: every player has a workforce of their own. The people of a player's houses work in that player's
+// buildings and nowhere else, and each player sets their own priorities. The figures of the whole map stay
+// in city_data.labor, as the sum of the towns, for everything that still looks at the map as one city.
+typedef struct {
+    int workers_available;
+    int workers_needed; // workers that are missing
+    int workers_employed;
+    int workers_unemployed;
+    int unemployment_percentage;
+    labor_category_data categories[10]; // the priority in here is the one the player chose
+} town_labor;
+
+static town_labor towns[MULTIPLAYER_SEATS];
+static int priorities_loaded;
+// While the workers of one town are handed out, only the buildings of that town are looked at
+static int town_in_progress = -1;
+
+static int is_in_town_in_progress(building *b)
+{
+    return town_in_progress < 0 || multiplayer_players_owner_of(b) == town_in_progress;
+}
+
+// Whose figures a caller gets. The simulation and the orders of the players work with the whole map
+// (-1), so that every computer calculates the same. A screen shows the town of the player in front of it.
+static int town_for_caller(void)
+{
+    if (!multiplayer_players_enabled() || multiplayer_session_is_running_tick() ||
+        multiplayer_command_current_player() >= 0) {
+        return -1;
+    }
+    return multiplayer_players_local();
+}
+
 int city_labor_unemployment_percentage(void)
 {
-    return city_data.labor.unemployment_percentage;
+    int town = town_for_caller();
+    return town < 0 ? city_data.labor.unemployment_percentage : towns[town].unemployment_percentage;
 }
 
 int city_labor_unemployment_percentage_for_senate(void)
@@ -156,17 +196,20 @@ int city_labor_unemployment_percentage_for_senate(void)
 
 int city_labor_workers_needed(void)
 {
-    return city_data.labor.workers_needed;
+    int town = town_for_caller();
+    return town < 0 ? city_data.labor.workers_needed : towns[town].workers_needed;
 }
 
 int city_labor_workers_employed(void)
 {
-    return city_data.labor.workers_employed;
+    int town = town_for_caller();
+    return town < 0 ? city_data.labor.workers_employed : towns[town].workers_employed;
 }
 
 int city_labor_workers_unemployed(void)
 {
-    return city_data.labor.workers_unemployed;
+    int town = town_for_caller();
+    return town < 0 ? city_data.labor.workers_unemployed : towns[town].workers_unemployed;
 }
 
 int city_labor_wages(void)
@@ -211,7 +254,8 @@ int city_labor_lower_wages_rome(void)
 
 const labor_category_data *city_labor_category(int category)
 {
-    return &city_data.labor.categories[category];
+    int town = town_for_caller();
+    return town < 0 ? &city_data.labor.categories[category] : &towns[town].categories[category];
 }
 
 void city_labor_calculate_workers(int num_plebs, int num_patricians)
@@ -282,7 +326,7 @@ static void calculate_workers_needed_per_category(void)
     }
     for (int i = 1; i < building_count(); i++) {
         building *b = building_get(i);
-        if (b->state != BUILDING_STATE_IN_USE) {
+        if (b->state != BUILDING_STATE_IN_USE || !is_in_town_in_progress(b)) {
             continue;
         }
         int category = CATEGORY_FOR_BUILDING_TYPE[b->type];
@@ -369,10 +413,8 @@ static void allocate_workers_to_categories(void)
         calc_percentage(city_data.labor.workers_unemployed, city_data.labor.workers_available);
 }
 
-static void check_employment(void)
+static void note_employment(int orig_needed)
 {
-    int orig_needed = city_data.labor.workers_needed;
-    allocate_workers_to_categories();
     // senate unemployment display is delayed when unemployment is rising
     if (city_data.labor.unemployment_percentage < city_data.labor.unemployment_percentage_for_senate) {
         city_data.labor.unemployment_percentage_for_senate = city_data.labor.unemployment_percentage;
@@ -393,6 +435,13 @@ static void check_employment(void)
     }
 }
 
+static void check_employment(void)
+{
+    int orig_needed = city_data.labor.workers_needed;
+    allocate_workers_to_categories();
+    note_employment(orig_needed);
+}
+
 static void set_building_worker_weight(void)
 {
     int water_per_10k_per_building = calc_percentage(100, city_data.labor.categories[LABOR_CATEGORY_WATER - 1].buildings);
@@ -402,7 +451,7 @@ static void set_building_worker_weight(void)
             continue;
         }
         for (building *b = building_first_of_type(type); b; b = b->next_of_type) {
-            if (b->state != BUILDING_STATE_IN_USE) {
+            if (b->state != BUILDING_STATE_IN_USE || !is_in_town_in_progress(b)) {
                 continue;
             }
             if (cat == LABOR_CATEGORY_WATER) {
@@ -420,11 +469,52 @@ static void set_building_worker_weight(void)
     }
 }
 
-static int start_building_id = 1; // where the next hand-out of scarce water workers starts
+// Where the next hand-out of scarce water workers starts: one place for the whole city in a game for one,
+// one for every town in a co-op game
+static int start_building_ids[MULTIPLAYER_SEATS] = { 1, 1, 1, 1 };
+#define start_building_id start_building_ids[town_in_progress < 0 ? 0 : town_in_progress]
 
 void city_labor_reset_unsaved_state(void)
 {
-    start_building_id = 1;
+    for (int i = 0; i < MULTIPLAYER_SEATS; i++) {
+        start_building_ids[i] = 1;
+    }
+    // The figures of the towns are worked out again with the next hand-out. The priorities the players
+    // chose stay: they belong to the saved game and were read before this is called.
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        int priorities[LABOR_CATEGORY_MAX];
+        for (int c = 0; c < LABOR_CATEGORY_MAX; c++) {
+            priorities[c] = towns[town].categories[c].priority;
+        }
+        memset(&towns[town], 0, sizeof(towns[town]));
+        for (int c = 0; c < LABOR_CATEGORY_MAX; c++) {
+            towns[town].categories[c].priority = priorities[c];
+        }
+    }
+}
+
+void city_labor_get_town_figures(int town, int *available, int *employed, int *missing)
+{
+    *available = *employed = *missing = 0;
+    if (town >= 0 && town < MULTIPLAYER_SEATS) {
+        *available = towns[town].workers_available;
+        *employed = towns[town].workers_employed;
+        *missing = towns[town].workers_needed;
+    }
+}
+
+void city_labor_forget_town_priorities(void)
+{
+    priorities_loaded = 0;
+}
+
+int city_labor_share_of_own_town(int amount)
+{
+    int town = town_for_caller();
+    if (town < 0 || city_data.labor.workers_employed <= 0) {
+        return amount;
+    }
+    return (int) ((int64_t) amount * towns[town].workers_employed / city_data.labor.workers_employed);
 }
 
 static void allocate_workers_to_water(void)
@@ -448,7 +538,8 @@ static void allocate_workers_to_water(void)
             building_id = 1;
         }
         building *b = building_get(building_id);
-        if (b->state != BUILDING_STATE_IN_USE || CATEGORY_FOR_BUILDING_TYPE[b->type] != LABOR_CATEGORY_WATER) {
+        if (b->state != BUILDING_STATE_IN_USE || CATEGORY_FOR_BUILDING_TYPE[b->type] != LABOR_CATEGORY_WATER ||
+            !is_in_town_in_progress(b)) {
             continue;
         }
         b->num_workers = 0;
@@ -490,7 +581,7 @@ static void allocate_workers_to_non_water_buildings(void)
             continue;
         }
         for (building *b = building_first_of_type(type); b; b = b->next_of_type) {
-            if (b->state != BUILDING_STATE_IN_USE) {
+            if (b->state != BUILDING_STATE_IN_USE || !is_in_town_in_progress(b)) {
                 continue;
             }
             b->num_workers = 0;
@@ -531,7 +622,7 @@ static void allocate_workers_to_non_water_buildings(void)
             continue;
         }
         for (building *b = building_first_of_type(type); b; b = b->next_of_type) {
-            if (b->state != BUILDING_STATE_IN_USE) {
+            if (b->state != BUILDING_STATE_IN_USE || !is_in_town_in_progress(b)) {
                 continue;
             }
             if (!should_have_workers(b, cat, 0)) {
@@ -561,22 +652,148 @@ static void allocate_workers_to_buildings(void)
     allocate_workers_to_non_water_buildings();
 }
 
+// The priorities a player chose are kept per town. A city that comes from a game for one, or from an older
+// co-op version, starts every town with the priorities the city had.
+static void make_sure_towns_have_priorities(void)
+{
+    if (priorities_loaded) {
+        return;
+    }
+    priorities_loaded = 1;
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        for (int c = 0; c < LABOR_CATEGORY_MAX; c++) {
+            towns[town].categories[c].priority = city_data.labor.categories[c].priority;
+        }
+    }
+}
+
+// The workers of the whole map are split over the towns by the number of plebs who live in them
+static void split_workers_over_towns(int *available)
+{
+    int plebs[MULTIPLAYER_SEATS] = { 0 };
+    int total_plebs = 0;
+    for (building_type type = BUILDING_HOUSE_SMALL_TENT; type < BUILDING_HOUSE_SMALL_VILLA; type++) {
+        for (building *b = building_first_of_type(type); b; b = b->next_of_type) {
+            if (b->state == BUILDING_STATE_IN_USE && b->house_population > 0) {
+                plebs[multiplayer_players_owner_of(b)] += b->house_population;
+                total_plebs += b->house_population;
+            }
+        }
+    }
+    int all = city_data.labor.workers_available;
+    int handed_out = 0;
+    int largest = 0;
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        available[town] = total_plebs > 0 ? (int) ((int64_t) all * plebs[town] / total_plebs) : 0;
+        handed_out += available[town];
+        if (plebs[town] > plebs[largest]) {
+            largest = town;
+        }
+    }
+    // What rounding leaves over goes to the largest town
+    if (total_plebs > 0) {
+        available[largest] += all - handed_out;
+    }
+}
+
+// Hands out the workers town by town with the code of a game for one, which reads and writes
+// city_data.labor: for the length of a town's turn that holds the town's figures, afterwards the sums.
+static void hand_out_workers_per_town(void)
+{
+    make_sure_towns_have_priorities();
+    int available[MULTIPLAYER_SEATS];
+    split_workers_over_towns(available);
+
+    int all_available = city_data.labor.workers_available;
+    int city_priorities[LABOR_CATEGORY_MAX];
+    labor_category_data sums[LABOR_CATEGORY_MAX];
+    memset(sums, 0, sizeof(sums));
+    int employed = 0;
+    int missing = 0;
+    for (int c = 0; c < LABOR_CATEGORY_MAX; c++) {
+        city_priorities[c] = city_data.labor.categories[c].priority;
+    }
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        town_in_progress = town;
+        city_data.labor.workers_available = available[town];
+        calculate_workers_needed_per_category();
+        for (int c = 0; c < LABOR_CATEGORY_MAX; c++) {
+            city_data.labor.categories[c].priority = towns[town].categories[c].priority;
+        }
+        allocate_workers_to_categories();
+        allocate_workers_to_buildings();
+
+        town_labor *result = &towns[town];
+        result->workers_available = available[town];
+        result->workers_needed = city_data.labor.workers_needed;
+        result->workers_employed = city_data.labor.workers_employed;
+        result->workers_unemployed = city_data.labor.workers_unemployed;
+        result->unemployment_percentage = city_data.labor.unemployment_percentage;
+        for (int c = 0; c < LABOR_CATEGORY_MAX; c++) {
+            result->categories[c] = city_data.labor.categories[c];
+            sums[c].workers_needed += result->categories[c].workers_needed;
+            sums[c].workers_allocated += result->categories[c].workers_allocated;
+            sums[c].buildings += result->categories[c].buildings;
+            sums[c].total_houses_covered += result->categories[c].total_houses_covered;
+        }
+        employed += result->workers_employed;
+        missing += result->workers_needed;
+    }
+    town_in_progress = -1;
+
+    city_data.labor.workers_available = all_available;
+    city_data.labor.workers_employed = employed;
+    city_data.labor.workers_needed = missing;
+    city_data.labor.workers_unemployed = all_available - employed;
+    city_data.labor.unemployment_percentage = calc_percentage(city_data.labor.workers_unemployed, all_available);
+    for (int c = 0; c < LABOR_CATEGORY_MAX; c++) {
+        city_data.labor.categories[c] = sums[c];
+        city_data.labor.categories[c].priority = city_priorities[c];
+    }
+}
+
 void city_labor_allocate_workers(void)
 {
+    if (multiplayer_players_enabled()) {
+        hand_out_workers_per_town();
+        return;
+    }
     allocate_workers_to_categories();
     allocate_workers_to_buildings();
 }
 
 void city_labor_update(void)
 {
+    if (multiplayer_players_enabled()) {
+        int missing_before = city_data.labor.workers_needed;
+        hand_out_workers_per_town();
+        note_employment(missing_before);
+        return;
+    }
     calculate_workers_needed_per_category();
     check_employment();
     allocate_workers_to_buildings();
 }
 
+// Whose priorities an order or a screen is about: the player who gave the order, or the player in front
+// of the screen. -1 in a game for one.
+static int town_for_priorities(void)
+{
+    if (!multiplayer_players_enabled()) {
+        return -1;
+    }
+    int player = multiplayer_command_current_player();
+    return player >= 0 && player < MULTIPLAYER_SEATS ? player : multiplayer_players_local();
+}
+
 void city_labor_set_priority(int category, int new_priority)
 {
-    int old_priority = city_data.labor.categories[category].priority;
+    int town = town_for_priorities();
+    if (town >= 0) {
+        make_sure_towns_have_priorities();
+    }
+    labor_category_data *categories = town < 0 ? city_data.labor.categories : towns[town].categories;
+    int old_priority = categories[category].priority;
     if (old_priority == new_priority) {
         return;
     }
@@ -604,14 +821,14 @@ void city_labor_set_priority(int category, int new_priority)
         from_prio = old_priority;
         to_prio = new_priority;
     }
-    city_data.labor.categories[category].priority = new_priority;
+    categories[category].priority = new_priority;
     for (int i = 0; i < 9; i++) {
         if (i == category) {
             continue;
         }
-        int current_priority = city_data.labor.categories[i].priority;
+        int current_priority = categories[i].priority;
         if (from_prio <= current_priority && current_priority <= to_prio) {
-            city_data.labor.categories[i].priority += shift;
+            categories[i].priority += shift;
         }
     }
     city_labor_allocate_workers();
@@ -619,15 +836,42 @@ void city_labor_set_priority(int category, int new_priority)
 
 int city_labor_max_selectable_priority(int category)
 {
+    int town = town_for_priorities();
+    if (town >= 0) {
+        make_sure_towns_have_priorities();
+    }
+    const labor_category_data *categories = town < 0 ? city_data.labor.categories : towns[town].categories;
     int max = 0;
     for (int i = 0; i < 9; i++) {
-        if (city_data.labor.categories[i].priority > 0) {
+        if (categories[i].priority > 0) {
             ++max;
         }
     }
-    if (max < 9 && !city_data.labor.categories[category].priority) {
+    if (max < 9 && !categories[category].priority) {
         // allow space for new priority
         ++max;
     }
     return max;
+}
+
+void city_labor_save_town_priorities(buffer *buf)
+{
+    // Written whether or not they were ever used, so that the saved game always has the same layout
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        for (int c = 0; c < 9; c++) {
+            int priority = priorities_loaded ? towns[town].categories[c].priority : city_data.labor.categories[c].priority;
+            buffer_write_u8(buf, (uint8_t) priority);
+        }
+    }
+}
+
+void city_labor_load_town_priorities(buffer *buf)
+{
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        for (int c = 0; c < 9; c++) {
+            int priority = buffer_read_u8(buf);
+            towns[town].categories[c].priority = priority <= 9 ? priority : 0;
+        }
+    }
+    priorities_loaded = 1;
 }

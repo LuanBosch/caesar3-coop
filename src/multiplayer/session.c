@@ -6,6 +6,7 @@
 #include "building/rotation.h"
 #include "building/state.h"
 #include "city/finance.h"
+#include "city/labor.h"
 #include "city/mission.h"
 #include "city/victory.h"
 #include "city/view.h"
@@ -67,8 +68,9 @@
 #define PROTOCOL_VERSION 4
 // The name of this version of the co-op game. Two copies only play together when they carry the same name,
 // whatever computer they were built for (Windows, Mac). Give it a new name with every change that the
-// other copies must have too. "coop 3" came with release 3: money per player, lending legions, chat.
-#define COOP_VERSION "coop 3"
+// other copies must have too. "coop 3" came with release 3 (money per player, lending legions, chat),
+// "coop 4" with release 4 (a workforce of their own for every player).
+#define COOP_VERSION "coop 4"
 
 #define CHECKSUM_INTERVAL 50       // ticks: once per game day
 #define ADVISOR_REFRESH_INTERVAL 50 // ticks: one game day
@@ -2425,7 +2427,7 @@ static void test_shots_step(void)
     }
     // A mouse that rests on the edge of the window would scroll the map away under the pictures
     mouse_set_position(screen_width() / 2, screen_height() / 2);
-    if (stage >= 16 || now - started < (time_millis) (12000 + stage * 2000)) {
+    if (stage >= 19 || now - started < (time_millis) (12000 + stage * 2000)) {
         return;
     }
     building *b;
@@ -2491,9 +2493,18 @@ static void test_shots_step(void)
         case 3:
         case 5:
         case 7:
+        case 16:
+            // The labour advisor: the workforce of this player's own town
+            window_city_show();
+            window_advisors_show_advisor(ADVISOR_LABOR);
+            break;
+        case 18:
+            window_city_show();
+            break;
         case 9:
         case 11:
         case 15:
+        case 17:
             graphics_save_screenshot(SCREENSHOT_DISPLAY);
             break;
         default:
@@ -2906,6 +2917,16 @@ static void run_test_hooks(time_millis now)
         session_log("TEST: %d times this player was told that something belongs to another player. "
             "Orders that took a building from another player: %d",
             multiplayer_players_num_refusals(), data.test.owner_rule_broken);
+        for (int seat = 0; seat < MULTIPLAYER_SEATS; seat++) {
+            int available, employed, missing;
+            city_labor_get_town_figures(seat, &available, &employed, &missing);
+            if (available || employed || missing) {
+                session_log("TEST: workforce of town %d: %d workers, %d at work, %d missing", seat, available,
+                    employed, missing);
+            }
+        }
+        session_log("TEST: workforce of the whole map: %d at work, %d without work, %d missing",
+            city_labor_workers_employed(), city_labor_workers_unemployed(), city_labor_workers_needed());
         int own_in, own_out, shared_in, shared_out;
         multiplayer_players_get_test_totals(&own_in, &own_out, &shared_in, &shared_out);
         session_log("TEST: money in ticks: single players earned %d and paid %d, shared by all: earned %d, paid %d",

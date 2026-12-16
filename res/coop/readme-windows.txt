@@ -76,6 +76,11 @@ HOW CO-OP WORKS
   The window of a building shows who owns it. If you try to change something
   of another player, nothing happens and a line at the top of the screen
   says whose it is.
+- Your own workers: the people who live in your houses work in your
+  buildings, and nowhere else. A building of yours only finds workers when
+  its walkers pass houses of yours, so build your own housing near your
+  own industry. The labour advisor shows your own town, and you set your
+  own priorities there.
 - Your own legions: a legion takes its orders from the player who built its
   fort. You can lend a legion to another player: click the legion, then the
   sign "Lend this legion" on top of its window. Click it again to pass it on

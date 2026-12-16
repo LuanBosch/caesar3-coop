@@ -41,6 +41,26 @@ static int provide_culture(int x, int y, void (*callback)(building *))
     return serviced;
 }
 
+// The houses a walker passes that belong to one player's town
+static int count_houses_of_town(int x, int y, int owner)
+{
+    int houses = 0;
+    int x_min, y_min, x_max, y_max;
+    map_grid_get_area(x, y, 1, 2, &x_min, &y_min, &x_max, &y_max);
+    for (int yy = y_min; yy <= y_max; yy++) {
+        for (int xx = x_min; xx <= x_max; xx++) {
+            int building_id = map_building_at(map_grid_offset(xx, yy));
+            if (building_id) {
+                building *b = building_get(building_id);
+                if (b->house_size && b->house_population > 0 && multiplayer_players_owner_of(b) == owner) {
+                    houses++;
+                }
+            }
+        }
+    }
+    return houses;
+}
+
 static void provide_sickness(int x, int y, void (*callback)(building *, int sickness_dest), int sickness_dest)
 {
     int x_min, y_min, x_max, y_max;
@@ -718,6 +738,10 @@ int figure_service_provide_coverage(figure *f)
     }
     if (f->building_id) {
         b = building_get(f->building_id);
+        if (houses_serviced > 0 && multiplayer_players_enabled()) {
+            // Co-op: workers come from the houses of the player who owns the building
+            houses_serviced = count_houses_of_town(x, y, multiplayer_players_owner_of(b));
+        }
         b->houses_covered += houses_serviced;
         if (b->houses_covered > 300) {
             b->houses_covered = 300;

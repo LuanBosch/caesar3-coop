@@ -1,5 +1,7 @@
 #include "players.h"
 
+#include "city/labor.h"
+
 #include "building/properties.h"
 #include "city/finance.h"
 #include "city/warning.h"
@@ -13,7 +15,7 @@
 
 #define SAVED_SIZE 284 // the unused space at the end of a saved game
 #define SAVED_MAGIC 0x504f4f43u // "COOP"
-#define SAVED_VERSION 2 // 2 added the legions that are lent
+#define SAVED_VERSION 3 // 2 added the legions that are lent, 3 the labour priorities of every town
 #define MAX_LENT_LEGIONS 8
 #define DEBT_LIMIT 5000
 #define MAX_GIFT 1000000
@@ -579,6 +581,7 @@ void multiplayer_players_reset(void)
 {
     memset(&data, 0, sizeof(data));
     memset(earmarked, 0, sizeof(earmarked));
+    city_labor_forget_town_priorities();
 }
 
 void multiplayer_players_save_state(buffer *buf)
@@ -604,6 +607,7 @@ void multiplayer_players_save_state(buffer *buf)
         buffer_write_u8(buf, used ? (uint8_t) (data.lent[i].lender + 1) : 0);
         buffer_write_u8(buf, used ? (uint8_t) (data.lent[i].to_player + 1) : 0);
     }
+    city_labor_save_town_priorities(buf);
     size_t written = buf->index - start;
     for (size_t i = written; i < SAVED_SIZE; i++) {
         buffer_write_u8(buf, 0);
@@ -638,6 +642,11 @@ void multiplayer_players_load_state(buffer *buf)
                 memset(&data.lent[i], 0, sizeof(data.lent[i]));
             }
         }
+    }
+    if (version >= 3) {
+        city_labor_load_town_priorities(buf);
+    } else {
+        city_labor_forget_town_priorities();
     }
     buffer_set(buf, (int) (start + SAVED_SIZE));
 }
