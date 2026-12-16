@@ -31,6 +31,14 @@ typedef struct multiplayer_relay_room multiplayer_relay_room;
  */
 void multiplayer_relay_set_url(const char *url);
 
+/**
+ * Takes the address of the relay that the newest release of the game announces (version.txt, see
+ * update.h). That is how the relay can move without a new version of the game. An address set with
+ * multiplayer_relay_set_url goes first.
+ * @param url wss://... without a path; anything else is ignored
+ */
+void multiplayer_relay_set_announced_url(const char *url);
+
 const char *multiplayer_relay_url(void);
 
 /**

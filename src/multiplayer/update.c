@@ -1,6 +1,7 @@
 #include "update.h"
 
 #include "core/log.h"
+#include "multiplayer/relay.h"
 #include "multiplayer/release.h"
 #include "platform/platform.h"
 
@@ -466,6 +467,9 @@ static int read_manifest(void)
             archive_size = strtoll(line + strlen(size_key), 0, 10);
         } else if (strncmp(line, name_key, strlen(name_key)) == 0 && is_plain_file_name(line + strlen(name_key))) {
             snprintf(archive_name, sizeof(archive_name), "%s", line + strlen(name_key));
+        } else if (strncmp(line, "relay=", 6) == 0) {
+            // Where the relay for room codes is now, if it has moved
+            multiplayer_relay_set_announced_url(line + 6);
         }
         line = next;
     }

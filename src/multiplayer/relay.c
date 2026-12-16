@@ -53,21 +53,44 @@ typedef struct {
     byte_queue in;
 } room_client;
 
-static char relay_url[256];
+static char relay_url[256];     // set by whoever started the game
+static char announced_url[256]; // announced with the newest release
+
+static void keep_url(char *target, size_t size, const char *url)
+{
+    snprintf(target, size, "%s", url ? url : "");
+    // No slash at the end: the paths are added with one
+    size_t length = strlen(target);
+    while (length > 0 && target[length - 1] == '/') {
+        target[--length] = 0;
+    }
+}
 
 void multiplayer_relay_set_url(const char *url)
 {
-    snprintf(relay_url, sizeof(relay_url), "%s", url ? url : "");
-    // No slash at the end: the paths are added with one
-    size_t length = strlen(relay_url);
-    while (length > 0 && relay_url[length - 1] == '/') {
-        relay_url[--length] = 0;
+    keep_url(relay_url, sizeof(relay_url), url);
+}
+
+void multiplayer_relay_set_announced_url(const char *url)
+{
+    // Only an encrypted address with nothing odd in it is taken from the internet
+    if (!url || strncmp(url, "wss://", 6) != 0 || strlen(url) >= sizeof(announced_url) || strlen(url) < 10) {
+        return;
     }
+    for (const char *c = url + 6; *c; c++) {
+        if (!isalnum((unsigned char) *c) && !strchr(".-:/_", *c)) {
+            return;
+        }
+    }
+    keep_url(announced_url, sizeof(announced_url), url);
 }
 
 const char *multiplayer_relay_url(void)
 {
-    return relay_url[0] ? relay_url : DEFAULT_RELAY_URL;
+    if (relay_url[0]) {
+        return relay_url;
+    }
+    return announced_url[0] ? announced_url : DEFAULT_RELAY_URL;
 }
 
 int multiplayer_relay_is_code(const char *text, char *code)
