@@ -44,6 +44,16 @@ typedef struct {
         int test_after_mission_end;
         const char *test_next_file;
     } multiplayer;
+    struct {
+        int disabled;          // never look for a newer release of the co-op version
+        const char *url;       // another download place than the built-in one
+        int check_only;        // report whether there is a newer release, then exit
+        int install_now;       // download and install a newer release without the game window, then exit
+        int no_restart;        // do not start the game again after installing
+        int automatic;         // choose "Update now" in the game window by itself and save pictures of it
+    } coop_update;
+    int argc;                  // the arguments as they were given, for starting the program again
+    char **argv;
 } augustus_args;
 
 int platform_parse_arguments(int argc, char **argv, augustus_args *output_args);

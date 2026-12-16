@@ -1,3 +1,19 @@
+# Caesar 3 Co-op (a fork of Augustus)
+
+This is an unofficial fork of [Augustus](https://github.com/Keriew/augustus) that adds co-op multiplayer:
+up to four players build on one map, each with their own money and their own town. It is a hobby project for
+playing with family and is not part of Augustus. Please do not report problems with it to the Augustus team.
+
+- **Downloads for Windows and Mac:** see [Releases](../../releases/latest). From release 2 on the game
+  updates itself from there.
+- **You need your own copy of Caesar 3.** No files of Caesar 3 are in this repository or in the downloads.
+- **Where the co-op code is:** `src/multiplayer` and `src/window/multiplayer_*`.
+- **Licence:** AGPL-3.0, like Augustus.
+
+What follows is the README of Augustus itself.
+
+---
+
 # Augustus ![](res/julius_48.png)
 
 [![Github Actions](https://github.com/Keriew/augustus/workflows/Build%20Augustus/badge.svg)](https://github.com/Keriew/Augustus/actions)

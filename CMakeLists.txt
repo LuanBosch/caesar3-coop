@@ -478,6 +478,7 @@ set(MULTIPLAYER_FILES
     ${PROJECT_SOURCE_DIR}/src/multiplayer/session.c
     ${PROJECT_SOURCE_DIR}/src/multiplayer/socket.c
     ${PROJECT_SOURCE_DIR}/src/multiplayer/test.c
+    ${PROJECT_SOURCE_DIR}/src/multiplayer/update.c
 )
 
 set(GAME_FILES
@@ -760,6 +761,7 @@ set(WINDOW_FILES
     ${PROJECT_SOURCE_DIR}/src/window/mission_selection.c
     ${PROJECT_SOURCE_DIR}/src/window/multiplayer_lobby.c
     ${PROJECT_SOURCE_DIR}/src/window/multiplayer_players.c
+    ${PROJECT_SOURCE_DIR}/src/window/multiplayer_update.c
     ${PROJECT_SOURCE_DIR}/src/window/numeric_input.c
     ${PROJECT_SOURCE_DIR}/src/window/option_popup.c
     ${PROJECT_SOURCE_DIR}/src/window/overlay_menu.c

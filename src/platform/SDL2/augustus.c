@@ -16,7 +16,9 @@
 #include "game/file.h"
 #include "multiplayer/session.h"
 #include "multiplayer/test.h"
+#include "multiplayer/update.h"
 #include "window/city.h"
+#include "window/main_menu.h"
 #include "platform/file_manager.h"
 #include "platform/android/android.h"
 #include "platform/arguments.h"
@@ -667,6 +669,23 @@ static void setup(const augustus_args *args)
         exit_with_status(-1);
     }
 
+    // Scripted runs (tests, the asset previewer) never look for a newer release of the co-op version
+    multiplayer_update_options update_options;
+    update_options.url = args->coop_update.url;
+    update_options.no_restart = args->coop_update.no_restart;
+    update_options.argc = args->argc;
+    update_options.argv = args->argv;
+    update_options.disabled = args->coop_update.disabled || args->launch_asset_previewer ||
+        args->multiplayer_test.save_file || args->multiplayer.host || args->multiplayer.join_address ||
+        args->multiplayer.load_file || args->multiplayer.log_file;
+    multiplayer_update_configure(&update_options);
+    if (args->coop_update.check_only || args->coop_update.install_now) {
+        // No game files are needed for this: it works before the game knows where Caesar 3 is
+        int update_result = multiplayer_update_run_without_window(args->coop_update.install_now);
+        SDL_Log("Co-op update finished with result %d", update_result);
+        exit_with_status(update_result);
+    }
+
 #ifdef __vita__
     const char *base_dir = VITA_PATH_PREFIX;
 #else
@@ -757,6 +776,13 @@ static void setup(const augustus_args *args)
     }
 
     start_multiplayer(args);
+    // The answer arrives while the menu shows, and the main menu offers the update
+    multiplayer_update_start_check();
+    window_main_menu_set_automatic_update(args->coop_update.automatic);
+    if (args->coop_update.automatic) {
+        // Nobody clicks the logo screen away in an automatic test
+        window_main_menu_show(0);
+    }
 
     data.quit = 0;
     data.active = 1;

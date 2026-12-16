@@ -1,9 +1,10 @@
 name: Co-op Mac build
 
-# Builds the Mac app of the co-op version (Intel and Apple Silicon in one app) and keeps the disk image
-# as an artifact of the run. The recipe is the Mac job of Augustus itself, without its upload steps.
-# Started by hand only (gh workflow run coop-mac.yml --ref coop): Mac build minutes count ten times
-# in a private repository.
+# Builds the Mac app of the co-op version (Intel and Apple Silicon in one app). The run keeps two files:
+# the disk image for installing by hand, and the zip that a game that updates itself downloads.
+# Then it tests on this Mac that the app can replace itself with a newer release.
+# The recipe is the Mac job of Augustus itself, without its upload steps.
+# Started by hand only: gh workflow run coop-mac.yml --ref coop
 on:
   workflow_dispatch:
     inputs:
@@ -75,15 +76,25 @@ jobs:
           ls "$APP/Contents" "$APP/Contents/Frameworks" "$APP/Contents/Resources" | head -60
           echo "--- signature"
           codesign -dv --verbose=2 "$BIN" 2>&1 || true
-          echo "--- co-op version name inside the app"
-          strings -a "$BIN" | grep "coop Dec" || echo "(not stored as one piece of text)"
-          echo "--- the program starts (prints its options and stops)"
-          perl -e 'alarm 30; exec @ARGV' "$BIN" --help || true
+          echo "--- co-op version name and release number inside the app"
+          strings -a "$BIN" | grep "coop Dec" || echo "(version name not stored as one piece of text)"
+          strings -a "$BIN" | grep "coop release number" | sort -u
+          echo "--- the program starts (asks a download place that does not exist, and stops)"
+          perl -e 'alarm 60; exec @ARGV' "$BIN" --coop-update-check --coop-update-url http://127.0.0.1:9/ || true
           echo "--- the same as an Intel program"
-          perl -e 'alarm 30; exec @ARGV' arch -x86_64 "$BIN" --help || true
-      - name: Upload the disk image
+          perl -e 'alarm 60; exec @ARGV' arch -x86_64 "$BIN" --coop-update-check --coop-update-url http://127.0.0.1:9/ || true
+      - name: Make the two downloads
+        run: |
+          mkdir deploy
+          cp build/augustus.dmg deploy/augustus.dmg
+          # ditto keeps the links inside the app and its signature, which a plain zip would not
+          /usr/bin/ditto -c -k --keepParent build/augustus.app deploy/update-mac.zip
+          ls -la deploy
+      - name: Upload the downloads
         uses: actions/upload-artifact@v7
         with:
           name: Caesar3-Coop-Mac
-          path: build/augustus.dmg
+          path: deploy/
           if-no-files-found: error
+      - name: Test that the app can update itself on this Mac
+        run: bash .ci_scripts/coop_update_test_mac.sh

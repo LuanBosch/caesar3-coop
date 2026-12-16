@@ -76,6 +76,9 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
     output_args->display_id = 0;
     memset(&output_args->multiplayer_test, 0, sizeof(output_args->multiplayer_test));
     memset(&output_args->multiplayer, 0, sizeof(output_args->multiplayer));
+    memset(&output_args->coop_update, 0, sizeof(output_args->coop_update));
+    output_args->argc = argc;
+    output_args->argv = argv;
 
     for (int i = 1; i < argc; i++) {
         // we ignore "-psn" arguments, this is needed to launch the app
@@ -202,6 +205,19 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
         } else if (strcmp(argv[i], "--mp-test-next-save") == 0 && i + 1 < argc) {
             output_args->multiplayer.test_next_file = argv[i + 1];
             i++;
+        } else if (strcmp(argv[i], "--coop-no-update") == 0) {
+            output_args->coop_update.disabled = 1;
+        } else if (strcmp(argv[i], "--coop-update-url") == 0 && i + 1 < argc) {
+            output_args->coop_update.url = argv[i + 1];
+            i++;
+        } else if (strcmp(argv[i], "--coop-update-check") == 0) {
+            output_args->coop_update.check_only = 1;
+        } else if (strcmp(argv[i], "--coop-update-install") == 0) {
+            output_args->coop_update.install_now = 1;
+        } else if (strcmp(argv[i], "--coop-update-no-restart") == 0) {
+            output_args->coop_update.no_restart = 1;
+        } else if (strcmp(argv[i], "--coop-update-auto") == 0) {
+            output_args->coop_update.automatic = 1;
         } else if (strcmp(argv[i], "--help") == 0) {
             add_blank_line = 0;
             ok = 0;
@@ -257,6 +273,10 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
         print_log("          Opens the saved game SAVE at startup");
         print_log("--mp-log FILE, --mp-exit-after SECONDS, --mp-test-commands FRAMES, --mp-test-desync SECONDS");
         print_log("          For automated tests of co-op games");
+        print_log("--coop-no-update");
+        print_log("          Does not look for a newer version of the co-op game when starting");
+        print_log("--coop-update-check, --coop-update-install");
+        print_log("          Looks for a newer version, or installs it, without opening the game");
         print_log("The last argument, if present, is interpreted as data directory for the Caesar 3 installation");
     }
     return ok;

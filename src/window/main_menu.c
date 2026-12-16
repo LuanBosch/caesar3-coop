@@ -14,21 +14,26 @@
 #include "graphics/image_button.h"
 #include "graphics/lang_text.h"
 #include "graphics/panel.h"
+#include "graphics/screenshot.h"
 #include "graphics/text.h"
 #include "graphics/screen.h"
 #include "graphics/weather.h"
 #include "graphics/window.h"
 #include "multiplayer/session.h"
+#include "multiplayer/update.h"
 #include "sound/music.h"
 #include "window/cck_selection.h"
 #include "window/config.h"
 #include "window/editor/map.h"
 #include "window/file_dialog.h"
 #include "window/multiplayer_lobby.h"
+#include "window/multiplayer_update.h"
 #include "window/plain_message_dialog.h"
 #include "window/popup_dialog.h"
 #include "window/select_campaign.h"
 #include "window/video.h"
+
+#include <stdio.h>
 
 #define MAX_BUTTONS 7
 
@@ -51,6 +56,8 @@ static struct {
     unsigned int focus_button_id;
     int logo_image_id;
     int coop_status_drawn;
+    int update_offered;
+    int automatic_update;
 } data;
 
 static generic_button buttons[] = {
@@ -103,11 +110,13 @@ static void draw_coop_status(int status)
 
 static void draw_version_string(void)
 {
-    uint8_t version_string[100] = "Augustus v";
-    int version_prefix_length = string_length(version_string);
+    // "Co-op version 2 - Augustus v4.0.0...": the first number is what the players compare
+    uint8_t version_string[160];
+    uint8_t *end = string_copy(translation_for(TR_MULTIPLAYER_MAIN_MENU_VERSION), version_string, 60);
+    char numbers[100];
+    snprintf(numbers, sizeof(numbers), " %d - Augustus v%.70s", multiplayer_update_this_release(), system_version());
+    string_copy(string_from_ascii(numbers), end, 99);
     int text_y = screen_height() - 54;
-
-    string_copy(string_from_ascii(system_version()), version_string + version_prefix_length, 99);
 
     int text_width = text_get_width(version_string, FONT_NORMAL_GREEN);
     int width = calc_value_in_step(text_width + 20, 16);
@@ -164,8 +173,29 @@ static void draw_foreground(void)
     }
 }
 
+// A newer release of the co-op version is offered once per run, and never in the middle of a co-op game
+static int offer_update(void)
+{
+    if (data.update_offered || multiplayer_session_is_active() || !window_is(WINDOW_MAIN_MENU)) {
+        return 0;
+    }
+    if (multiplayer_update_poll() != MULTIPLAYER_UPDATE_AVAILABLE) {
+        return 0;
+    }
+    data.update_offered = 1;
+    if (data.automatic_update) {
+        // A picture of the main menu as it is just before the offer, for checking the version line
+        graphics_save_screenshot(SCREENSHOT_DISPLAY);
+    }
+    window_multiplayer_update_show(data.automatic_update);
+    return 1;
+}
+
 static void handle_input(const mouse *m, const hotkeys *h)
 {
+    if (offer_update()) {
+        return;
+    }
     const mouse *m_dialog = mouse_in_dialog(m);
     if (generic_buttons_handle_mouse(m_dialog, 0, 0, buttons, MAX_BUTTONS, &data.focus_button_id)) {
         return;
@@ -210,6 +240,11 @@ static void button_click(const generic_button *button)
     } else if (type == BUTTON_EXIT) {
         window_popup_dialog_show(POPUP_DIALOG_QUIT, confirm_exit, 1);
     }
+}
+
+void window_main_menu_set_automatic_update(int automatic)
+{
+    data.automatic_update = automatic;
 }
 
 void window_main_menu_show(int restart_music)

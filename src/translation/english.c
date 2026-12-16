@@ -2459,6 +2459,23 @@ static translation_string all_strings[] = {
     {TR_MULTIPLAYER_PLAYERS_HEADER_BUILDINGS, "Buildings"},
     {TR_MULTIPLAYER_PLAYERS_TOWN_HINT, "What you build is yours. Only you can change or demolish it, your legions take their orders from you, and the taxes of your houses go to your money. While a player is away, the others look after that player's town."},
     {TR_MULTIPLAYER_BUILDING_OWNER, "Owner:"},
+    {TR_MULTIPLAYER_UPDATE_TITLE, "New version"},
+    {TR_MULTIPLAYER_UPDATE_OFFER, "Version %1 is ready. You have version %2."},
+    {TR_MULTIPLAYER_UPDATE_OFFER_HOW, "Updating takes about a minute. The game closes, installs the new version and starts again by itself."},
+    {TR_MULTIPLAYER_UPDATE_OFFER_EVERYBODY, "Everybody who plays together should have the same version."},
+    {TR_MULTIPLAYER_UPDATE_BY_HAND, "The game cannot update itself from where it is now. On a Mac, move the app into the Applications folder and start it from there. You can also get the new version from the download page."},
+    {TR_MULTIPLAYER_UPDATE_DOWNLOADING, "Downloading version %1..."},
+    {TR_MULTIPLAYER_UPDATE_PROGRESS, "%1 of %2 MB"},
+    {TR_MULTIPLAYER_UPDATE_PROGRESS_NO_TOTAL, "%1 MB"},
+    {TR_MULTIPLAYER_UPDATE_INSTALLING, "Installing. The game closes now and starts again by itself."},
+    {TR_MULTIPLAYER_UPDATE_DOWNLOAD_FAILED, "The new version could not be downloaded. Check your internet connection and try again."},
+    {TR_MULTIPLAYER_UPDATE_INSTALL_FAILED, "The new version could not be installed. Your game is as it was. You can get the new version from the download page."},
+    {TR_MULTIPLAYER_UPDATE_BUTTON_NOW, "Update now"},
+    {TR_MULTIPLAYER_UPDATE_BUTTON_LATER, "Later"},
+    {TR_MULTIPLAYER_UPDATE_BUTTON_CANCEL, "Cancel"},
+    {TR_MULTIPLAYER_UPDATE_BUTTON_AGAIN, "Try again"},
+    {TR_MULTIPLAYER_UPDATE_BUTTON_PAGE, "Open download page"},
+    {TR_MULTIPLAYER_MAIN_MENU_VERSION, "Co-op version"},
 };
 
 void translation_english(const translation_string **strings, int *num_strings)
