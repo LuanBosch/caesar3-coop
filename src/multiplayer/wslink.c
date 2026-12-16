@@ -257,7 +257,11 @@ static uint64_t now_ms(void)
 
 static int is_silent_too_long(const multiplayer_wslink *link)
 {
-    return now_ms() - link->last_heard_ms > SILENCE_LIMIT_MS;
+    // Another thread may note a message while this one looks: the time it notes can then be later than
+    // the time taken here, and the difference must not turn into a huge number
+    uint64_t heard = link->last_heard_ms;
+    uint64_t now = now_ms();
+    return now > heard && now - heard > SILENCE_LIMIT_MS;
 }
 
 static int deliver(multiplayer_wslink *link, int is_text, const uint8_t *data, size_t size)
