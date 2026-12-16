@@ -242,6 +242,9 @@ int building_warehouses_add_resource(int resource, int amount, int respect_setti
     }
 
     for (building *b = building_first_of_type(BUILDING_WAREHOUSE); b && amount > 0; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->state != BUILDING_STATE_IN_USE) {
             continue;
         }
@@ -506,6 +509,9 @@ int building_warehouses_count_available_resource(int resource, int respect_maint
 {
     int total = 0;
     for (building *b = building_first_of_type(BUILDING_WAREHOUSE); b; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->state != BUILDING_STATE_IN_USE || (caesars_request &&
             !building_storage_get_permission(BUILDING_STORAGE_PERMISSION_CAESAR, b))) {
             continue;
@@ -535,6 +541,9 @@ int building_warehouses_send_resources_to_rome(int resource, int amount)
 {
     // first go for emptying or non-getting, non-maintaining warehouses with caesar permission
     for (building *b = building_first_of_type(BUILDING_WAREHOUSE); b && amount; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->state == BUILDING_STATE_IN_USE) {
             if ((building_storage_get_empty_all(b->id) ||
                  building_storage_get_state(b, resource, 1) < BUILDING_STORAGE_STATE_GETTING) &&
@@ -552,6 +561,9 @@ int building_warehouses_send_resources_to_rome(int resource, int amount)
     }
     // if that doesn't work, take it anyway, but not from maintaining and no caesar permission warehouses
     for (building *b = building_first_of_type(BUILDING_WAREHOUSE); b && amount; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->state == BUILDING_STATE_IN_USE) {
             if ((building_storage_get_state(b, resource, 1) < BUILDING_STORAGE_STATE_MAINTAINING) &&
                 building_storage_get_permission(BUILDING_STORAGE_PERMISSION_CAESAR, b)) {
@@ -570,6 +582,9 @@ int building_warehouses_send_resources_to_trade_route(int resource, int amount)
 {
     // first go for emptying or non-getting, non-maintaining warehouses with caesar permission
     for (building *b = building_first_of_type(BUILDING_WAREHOUSE); b && amount; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->state == BUILDING_STATE_IN_USE) {
             if ((building_storage_get_empty_all(b->id) ||
                  building_storage_get_state(b, resource, 1) < BUILDING_STORAGE_STATE_GETTING) &&
@@ -587,6 +602,9 @@ int building_warehouses_send_resources_to_trade_route(int resource, int amount)
     }
     // if that doesn't work, take it anyway
     for (building *b = building_first_of_type(BUILDING_WAREHOUSE); b && amount; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->state == BUILDING_STATE_IN_USE) {
             int taken_loads = building_warehouse_try_remove_resource(b, resource, amount);
             amount -= taken_loads;
@@ -608,7 +626,7 @@ int building_warehouses_remove_resource(int resource, int amount)
 
     // First go for non-getting, non-maintaining warehouses
     do {
-        if (b->state == BUILDING_STATE_IN_USE) {
+        if (b->state == BUILDING_STATE_IN_USE && multiplayer_players_goods_reach(b)) {
             if (building_storage_get_state(b, resource, 1) < BUILDING_STORAGE_STATE_GETTING) {
                 city_resource_set_last_used_warehouse(b->id);
                 amount -= building_warehouse_try_remove_resource(b, resource, amount);
@@ -623,7 +641,7 @@ int building_warehouses_remove_resource(int resource, int amount)
 
     // If that doesn't work, take it anyway
     do {
-        if (b->state == BUILDING_STATE_IN_USE) {
+        if (b->state == BUILDING_STATE_IN_USE && multiplayer_players_goods_reach(b)) {
             city_resource_set_last_used_warehouse(b->id);
             amount -= building_warehouse_try_remove_resource(b, resource, amount);
         }
@@ -662,6 +680,9 @@ int building_warehouse_for_storing(int src_building_id, int x, int y, int resour
     int min_dist = INFINITE;
     int min_building_id = 0;
     for (building *b = building_first_of_type(BUILDING_WAREHOUSE); b; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->id == (unsigned int) src_building_id || (road_network_id != -1 && b->road_network_id != road_network_id) ||
             !building_warehouse_accepts_storage(b, resource, understaffed) ||
             (building_warehouse_maximum_receptible_amount(b, resource) <= 0)) {
@@ -695,11 +716,14 @@ int building_warehouse_amount_can_get_from(building *destination, int resource)
     return loads_stored;
 }
 
-int building_warehouse_for_getting(building *src, int resource, map_point *dst)
+static int building_warehouse_for_getting_in_town(building *src, int resource, map_point *dst)
 {
     int min_dist = INFINITE;
     building *min_building = 0;
     for (building *b = building_first_of_type(BUILDING_WAREHOUSE); b; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->state != BUILDING_STATE_IN_USE || b->has_plague) {
             continue;
         }
@@ -726,12 +750,24 @@ int building_warehouse_for_getting(building *src, int resource, map_point *dst)
     }
 }
 
+// Co-op: goods stay in the town they belong to, see multiplayer_players_goods_reach
+int building_warehouse_for_getting(building *src, int resource, map_point *dst)
+{
+    int town_before = multiplayer_players_begin_goods_of(src);
+    int result = building_warehouse_for_getting_in_town(src, resource, dst);
+    multiplayer_players_end_goods(town_before);
+    return result;
+}
+
 int building_warehouse_with_resource(int x, int y, int resource, int road_network_id,
      int *understaffed, map_point *dst, building_storage_permission_states p)
 {
     int min_dist = INFINITE;
     building *min_building = 0;
     for (building *b = building_first_of_type(BUILDING_WAREHOUSE); b; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->state != BUILDING_STATE_IN_USE || b->has_plague) {
             continue;
         }
@@ -776,7 +812,7 @@ int building_warehouse_with_resource(int x, int y, int resource, int road_networ
     }
 }
 
-int building_warehouse_determine_worker_task(building *warehouse, int *resource)
+static int building_warehouse_determine_worker_task_in_town(building *warehouse, int *resource)
 {
     int pct_workers = calc_percentage(warehouse->num_workers, model_get_building(warehouse->type)->laborers);
     if (pct_workers < 50) {
@@ -854,4 +890,13 @@ int building_warehouse_determine_worker_task(building *warehouse, int *resource)
     }
     // Idle
     return WAREHOUSE_TASK_NONE;
+}
+
+// Co-op: goods stay in the town they belong to, see multiplayer_players_goods_reach
+int building_warehouse_determine_worker_task(building *warehouse, int *resource)
+{
+    int town_before = multiplayer_players_begin_goods_of(warehouse);
+    int result = building_warehouse_determine_worker_task_in_town(warehouse, resource);
+    multiplayer_players_end_goods(town_before);
+    return result;
 }

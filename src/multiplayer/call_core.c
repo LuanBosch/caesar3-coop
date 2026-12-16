@@ -1,5 +1,7 @@
 #include "call.h"
 
+#include "multiplayer/session.h"
+
 #include "building/building.h"
 #include "building/properties.h"
 #include "city/military.h"
@@ -160,7 +162,17 @@ void multiplayer_call_core_execute(int call, const int32_t *a, int num_args)
         case MP_CALL_REQUEST_DISPATCH:
             // What Caesar asks for is paid by the city, so by all players together
             multiplayer_call_share_money();
-            request_dispatch(a[0], a[1]);
+            {
+                // The goods for Caesar come out of the warehouses of the player who sends them
+                int could_send = a[0] >= 0 && scenario_request_can_comply(a[0]);
+                multiplayer_players_set_goods_town(multiplayer_call_player());
+                if (could_send && !scenario_request_can_comply(a[0]) && multiplayer_call_is_mine()) {
+                    multiplayer_session_show_city_notice(
+                        "Your own warehouses do not hold enough for this request.");
+                }
+                request_dispatch(a[0], a[1]);
+                multiplayer_players_set_goods_town(-1);
+            }
             break;
         case MP_CALL_RESOURCE_SET_STOCKPILED:
             if (a[0] > RESOURCE_NONE && a[0] < RESOURCE_MAX &&

@@ -1,5 +1,7 @@
 #include "barracks.h"
 
+#include "multiplayer/players.h"
+
 #include "building/count.h"
 #include "building/monument.h"
 #include "building/properties.h"
@@ -37,7 +39,7 @@ int building_get_barracks_for_weapon(int x, int y, int resource, int road_networ
     int min_dist = INFINITE;
     building *min_building = 0;
     for (building *b = building_first_of_type(BUILDING_BARRACKS); b; b = b->next_of_type) {
-        if (!is_valid_destination(b, road_network_id)) {
+        if (!is_valid_destination(b, road_network_id) || !multiplayer_players_goods_reach(b)) {
             continue;
         }
         if (b->resources[RESOURCE_WEAPONS] >= MAX_WEAPONS_BARRACKS) {

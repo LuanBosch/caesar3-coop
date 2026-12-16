@@ -1,5 +1,7 @@
 #include "storage.h"
 
+#include "multiplayer/players.h"
+
 #include "building/building.h"
 #include "building/granary.h"
 #include "building/warehouse.h"
@@ -702,6 +704,9 @@ void building_storage_load_state(buffer *buf, int version)
 
     // fix granary storage
     for (building *b = building_first_of_type(BUILDING_GRANARY); b; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         int granary_free_space = BUILDING_STORAGE_QUANTITY_MAX;
         for (int r = RESOURCE_MIN_FOOD; r < RESOURCE_MAX_FOOD; r++) {
             b->resources[r] /= 100;

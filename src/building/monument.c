@@ -1,5 +1,7 @@
 #include "monument.h"
 
+#include "multiplayer/players.h"
+
 #include "assets/assets.h"
 #include "building/image.h"
 #include "building/properties.h"
@@ -493,6 +495,9 @@ int building_monument_get_monument(int x, int y, int resource, int road_network_
             continue;
         }
         for (building *b = building_first_of_type(type); b; b = b->next_of_type) {
+            if (!multiplayer_players_goods_reach(b)) {
+                continue;
+            }
             if (b->monument.phase == MONUMENT_FINISHED ||
                 b->monument.phase < MONUMENT_START ||
                 building_monument_is_construction_halted(b) ||

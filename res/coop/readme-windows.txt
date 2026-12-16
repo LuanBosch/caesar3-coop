@@ -81,6 +81,14 @@ HOW CO-OP WORKS
   its walkers pass houses of yours, so build your own housing near your
   own industry. The labour advisor shows your own town, and you set your
   own priorities there.
+- Your own goods: what your farms and workshops make goes to your own
+  granaries and warehouses, your markets feed your own houses from your
+  own stock, and your docks load and unload for your own warehouses. Goods
+  for Caesar, festivals and games come out of your own storage. The stock
+  figures on your screens are those of your own town.
+- Giving goods to another player: build a cart depot, choose one of your
+  own storage buildings as the source and a storage building of the other
+  player as the destination. Carts never fetch from another player.
 - Your own legions: a legion takes its orders from the player who built its
   fort. You can lend a legion to another player: click the legion, then the
   sign "Lend this legion" on top of its window. Click it again to pass it on
@@ -108,9 +116,6 @@ HOW CO-OP WORKS
   equal share of the money of the players who are there.
 - The Co-op menu at the top of the screen shows every player's money, people
   and buildings. There you can also give money to another player.
-- Goods are not locked to a town: carts deliver to any storage they can reach
-  by road, whoever owns it. If you want to keep your goods apart, do not join
-  the towns by road, or use the orders of your own warehouses.
 - Pause and game speed are shared: when one player pauses, the game pauses
   for everybody.
 - Turning the map turns it for everybody.

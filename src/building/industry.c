@@ -514,6 +514,9 @@ int building_get_workshop_for_raw_material_with_room(int x, int y, int resource,
     for (int i = 0; i < num_goods; i++) {
         building_type type = resource_get_data(chain[i].good)->industry;
         for (building *b = building_first_of_type(type); b; b = b->next_of_type) {
+            if (!multiplayer_players_goods_reach(b)) {
+                continue;
+            }
             if (b->state != BUILDING_STATE_IN_USE || !b->has_road_access || b->distance_from_entry <= 0 ||
                 b->road_network_id != road_network_id || b->resources[resource] >= 2 * RESOURCE_ONE_LOAD) {
                 continue;
@@ -556,6 +559,9 @@ int building_get_workshop_for_raw_material(int x, int y, int resource, int road_
     for (int i = 0; i < num_goods; i++) {
         building_type type = resource_get_data(chain[i].good)->industry;
         for (building *b = building_first_of_type(type); b; b = b->next_of_type) {
+            if (!multiplayer_players_goods_reach(b)) {
+                continue;
+            }
             if (b->state != BUILDING_STATE_IN_USE ||
                 !b->has_road_access || b->distance_from_entry <= 0 || b->road_network_id != road_network_id) {
                 continue;

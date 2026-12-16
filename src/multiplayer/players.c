@@ -168,6 +168,44 @@ void multiplayer_players_earmark(int player, int amount)
     }
 }
 
+static int goods_town = -1;
+
+void multiplayer_players_set_goods_town(int town)
+{
+    goods_town = is_seat(town) && multiplayer_players_enabled() ? town : -1;
+}
+
+int multiplayer_players_goods_reach(building *b)
+{
+    if (goods_town < 0) {
+        return 1;
+    }
+    return multiplayer_players_owner_of(b) == goods_town;
+}
+
+int multiplayer_players_begin_goods_of(building *b)
+{
+    int town_before = goods_town;
+    if (goods_town < 0 && b && multiplayer_players_enabled() && multiplayer_players_has_owner(b)) {
+        goods_town = multiplayer_players_owner_of(b);
+    }
+    return town_before;
+}
+
+void multiplayer_players_end_goods(int town_before)
+{
+    goods_town = town_before;
+}
+
+int multiplayer_players_town_on_screen(void)
+{
+    if (!multiplayer_players_enabled() || multiplayer_session_is_running_tick() ||
+        multiplayer_command_current_player() >= 0) {
+        return -1;
+    }
+    return multiplayer_players_local();
+}
+
 void multiplayer_players_earmark_for_owner(building *b, int amount)
 {
     if (!amount || !b || !multiplayer_players_enabled() || !multiplayer_players_has_owner(b)) {
@@ -581,6 +619,7 @@ void multiplayer_players_reset(void)
 {
     memset(&data, 0, sizeof(data));
     memset(earmarked, 0, sizeof(earmarked));
+    goods_town = -1;
     city_labor_forget_town_priorities();
 }
 

@@ -1,5 +1,6 @@
 #include "command.h"
 
+#include "building/building.h"
 #include "building/count.h"
 #include "building/type.h"
 #include "city/finance.h"
@@ -124,6 +125,8 @@ int multiplayer_command_is_acceptable_from_player(const multiplayer_command *com
         case MULTIPLAYER_COMMAND_ADD_MONEY:
             // Nothing a player can do in a co-op game sends this: it exists for the tests
             return allow_test_commands && command->num_params == 1 && p[0] >= -10000 && p[0] <= 10000;
+        case MULTIPLAYER_COMMAND_TEST_SPLIT_CITY:
+            return allow_test_commands && command->num_params == 1 && p[0] >= 1 && p[0] < MULTIPLAYER_SEATS;
         case MULTIPLAYER_COMMAND_BUILD: {
             if (command->num_params != BUILD_ORDER_PARAMS) {
                 return 0;
@@ -187,6 +190,19 @@ void multiplayer_command_execute(const multiplayer_command *command)
         case MULTIPLAYER_COMMAND_ADD_MONEY:
             if (command->num_params >= 1) {
                 city_finance_process_console(p[0]);
+            }
+            break;
+        case MULTIPLAYER_COMMAND_TEST_SPLIT_CITY:
+            // Tests: two grown towns side by side. Everything east of the middle of the map changes hands.
+            if (command->num_params >= 1 && p[0] >= 1 && p[0] < MULTIPLAYER_SEATS &&
+                multiplayer_players_get(p[0])->in_use) {
+                int middle = map_grid_width() / 2;
+                for (int i = 1; i < building_count(); i++) {
+                    building *b = building_get(i);
+                    if (b->state != BUILDING_STATE_UNUSED && building_main(b)->x >= middle) {
+                        b->faction_id = (unsigned char) (p[0] + 1);
+                    }
+                }
             }
             break;
         case MULTIPLAYER_COMMAND_CALL:

@@ -1,5 +1,7 @@
 #include "call_buildings.h"
 
+#include "multiplayer/session.h"
+
 #include "building/barracks.h"
 #include "building/building.h"
 #include "building/distribution.h"
@@ -297,9 +299,18 @@ static void depot_set_storage(building *depot, int is_source, int storage_buildi
         *chosen = 0;
         return;
     }
-    // The carts of a depot may fetch from and bring to the storage of another player: that is how towns trade
+    // The carts of a depot may bring goods to the storage of another player: that is how towns trade.
+    // Helping oneself to the goods of another player does not work.
     building *storage = building_seen(storage_building_id, storage_type_seen);
     if (!storage || !depot_can_use_storage(storage_building_id, current->resource_type)) {
+        return;
+    }
+    if (is_source && multiplayer_players_enabled() &&
+        multiplayer_players_owner_of(storage) != multiplayer_players_owner_of(depot)) {
+        if (multiplayer_call_is_mine()) {
+            multiplayer_session_show_city_notice(
+                "Carts fetch from your own storage only. They can bring goods to another player.");
+        }
         return;
     }
     *chosen = storage->id;

@@ -2457,7 +2457,7 @@ static translation_string all_strings[] = {
     {TR_MULTIPLAYER_TOP_MENU_FUNDS_TOOLTIP, "Your own money in this co-op game. Click Co-op to see what the other players have."},
     {TR_MULTIPLAYER_PLAYERS_HEADER_PEOPLE, "People"},
     {TR_MULTIPLAYER_PLAYERS_HEADER_BUILDINGS, "Buildings"},
-    {TR_MULTIPLAYER_PLAYERS_TOWN_HINT, "What you build is yours. Only you can change or demolish it, and your legions take their orders from you. The people of your houses work in your buildings only. The money is yours too: the taxes of your houses, the wages of your workers, what your warehouses buy and sell. While a player is away, the others look after that player's town."},
+    {TR_MULTIPLAYER_PLAYERS_TOWN_HINT, "What you build is yours. Only you can change or demolish it, and your legions take their orders from you. The people of your houses work in your buildings only, and your goods stay in your town: your carts, markets and workshops use your own storage. A cart depot can bring goods to another player. The money is yours too: the taxes of your houses, the wages of your workers, what your warehouses buy and sell. While a player is away, the others look after that player's town."},
     {TR_MULTIPLAYER_BUILDING_OWNER, "Owner:"},
     {TR_MULTIPLAYER_UPDATE_TITLE, "New version"},
     {TR_MULTIPLAYER_UPDATE_OFFER, "Version %1 is ready. You have version %2."},

@@ -190,6 +190,33 @@ void multiplayer_players_earmark_wages(int wages);
 int multiplayer_players_charge_interest(void);
 
 /**
+ * Co-op: goods stay in the town they belong to. While "a town is at work" (a walker that carries goods for one
+ * of its buildings has its turn, a building of it looks for a storage, or its player gave an order that takes
+ * goods) every search through storage buildings, workshops and the like only finds what belongs to that town.
+ * With no town at work, as for the sums of the whole map and for traders from other cities, everything is found.
+ * @param town The town that is at work from now on, -1 for none
+ */
+void multiplayer_players_set_goods_town(int town);
+
+/**
+ * @return 1 if the building can be used by the town that is at work, or if no town is at work
+ */
+int multiplayer_players_goods_reach(building *b);
+
+/**
+ * Puts the town of a building at work, unless a town is at work already
+ * @return What to hand to multiplayer_players_end_goods afterwards
+ */
+int multiplayer_players_begin_goods_of(building *b);
+void multiplayer_players_end_goods(int town_before);
+
+/**
+ * @return The player a screen is being shown to, or -1 while the simulation or an order is running
+ *         (they see the whole map) and outside a co-op game
+ */
+int multiplayer_players_town_on_screen(void);
+
+/**
  * Whether the player who is deciding right now has no money left to spend: the player whose order is
  * being carried out, or on a screen the player at this computer. Always 0 inside a tick of the
  * simulation and outside a co-op game.

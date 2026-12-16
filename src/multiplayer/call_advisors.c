@@ -1,5 +1,7 @@
 #include "call_advisors.h"
 
+#include "multiplayer/players.h"
+
 #include "building/building.h"
 #include "building/count.h"
 #include "building/menu.h"
@@ -334,10 +336,15 @@ void multiplayer_call_advisors_execute(int call, const int32_t *a, int num_args)
             set_labor_priority(a[0], a[1]);
             break;
         case MP_CALL_HOLD_FESTIVAL:
+            // The wine and the other goods come out of the storage of the player who gives the order
+            multiplayer_players_set_goods_town(multiplayer_call_player());
             hold_festival(a[0], a[1]);
+            multiplayer_players_set_goods_town(-1);
             break;
         case MP_CALL_HOLD_GAMES:
+            multiplayer_players_set_goods_town(multiplayer_call_player());
             hold_games(a[0]);
+            multiplayer_players_set_goods_town(-1);
             break;
         case MP_CALL_RACE_BET:
             place_race_bet(a[0], a[1]);

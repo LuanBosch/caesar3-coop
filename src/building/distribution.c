@@ -1,5 +1,7 @@
 #include "distribution.h"
 
+#include "multiplayer/players.h"
+
 #include "building/properties.h"
 #include "building/storage.h"
 #include "building/warehouse.h"
@@ -189,6 +191,9 @@ static int get_resource_storages(resource_storage_info info[RESOURCE_MAX],
     int permission = building_storage_get_permission_from_building_type(type);
     if (is_food_needed(info)) {
         for (building *b = building_first_of_type(BUILDING_GRANARY); b; b = b->next_of_type) {
+            if (!multiplayer_players_goods_reach(b)) {
+                continue;
+            }
             // Looter walkers have no type
             if (type && is_invalid_destination(b, permission, road_network)) {
                 continue;
@@ -203,6 +208,9 @@ static int get_resource_storages(resource_storage_info info[RESOURCE_MAX],
         }
     }
     for (building *b = building_first_of_type(BUILDING_WAREHOUSE); b; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (type && is_invalid_destination(b, permission, road_network)) {
             continue;
         }
@@ -223,11 +231,20 @@ static int get_resource_storages(resource_storage_info info[RESOURCE_MAX],
     return 0;
 }
 
-int building_distribution_get_resource_storages_for_building(resource_storage_info info[RESOURCE_MAX], building *start, int max_distance)
+static int building_distribution_get_resource_storages_for_building_in_town(resource_storage_info info[RESOURCE_MAX], building *start, int max_distance)
 {
     int size = building_properties_for_type(start->type)->size;
     return get_resource_storages(info, start->type, start->road_network_id,
         start->x, start->y, size, size, max_distance);
+}
+
+// Co-op: goods stay in the town they belong to, see multiplayer_players_goods_reach
+int building_distribution_get_resource_storages_for_building(resource_storage_info info[RESOURCE_MAX], building *start, int max_distance)
+{
+    int town_before = multiplayer_players_begin_goods_of(start);
+    int result = building_distribution_get_resource_storages_for_building_in_town(info, start, max_distance);
+    multiplayer_players_end_goods(town_before);
+    return result;
 }
 
 int building_distribution_get_resource_storages_for_figure(resource_storage_info info[RESOURCE_MAX], building_type type,

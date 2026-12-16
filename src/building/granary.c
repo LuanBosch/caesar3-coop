@@ -159,6 +159,9 @@ int building_granaries_add_resource(int resource, int amount, int respect_settin
     }
 
     for (building *b = building_first_of_type(BUILDING_GRANARY); b; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->state != BUILDING_STATE_IN_USE || b->resources[RESOURCE_NONE] <= 0) {
             continue;
         }
@@ -191,6 +194,9 @@ int building_granaries_remove_resource(int resource, int amount)
 {
     // first go for non-getting, non-maintaining granaries that allow caesar to take resources
     for (building *b = building_first_of_type(BUILDING_GRANARY); b && amount; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->state == BUILDING_STATE_IN_USE) {
             if (building_storage_get_state(b, resource, 1) < BUILDING_STORAGE_STATE_GETTING) {
                 amount -= building_granary_try_remove_resource(b, resource, amount);
@@ -199,6 +205,9 @@ int building_granaries_remove_resource(int resource, int amount)
     }
     // if that doesn't work, take it anyway
     for (building *b = building_first_of_type(BUILDING_GRANARY); b && amount; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->state == BUILDING_STATE_IN_USE && building_storage_get_permission(BUILDING_STORAGE_PERMISSION_CAESAR, b)) {
             amount -= building_granary_try_remove_resource(b, resource, amount);
         }
@@ -225,6 +234,9 @@ int building_granaries_count_available_resource(int resource, int respect_mainta
     int total = 0;
 
     for (building *b = building_first_of_type(BUILDING_GRANARY); b; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (caesars_request && !building_storage_get_permission(BUILDING_STORAGE_PERMISSION_CAESAR, b)) {
             continue;
         }
@@ -250,6 +262,9 @@ int building_granaries_send_resources_to_rome(int resource, int amount)
 {
     // first go for emptying or non-getting, non-maintaining granaries with caesar permission
     for (building *b = building_first_of_type(BUILDING_GRANARY); b && amount; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->state == BUILDING_STATE_IN_USE) {
             if ((building_storage_get_empty_all(b->id) ||
                  building_storage_get_state(b, resource, 1) < BUILDING_STORAGE_STATE_GETTING) &&
@@ -267,6 +282,9 @@ int building_granaries_send_resources_to_rome(int resource, int amount)
     }
     // if that doesn't work, take it anyway, but not from maintaining and no caesar permission granaries
     for (building *b = building_first_of_type(BUILDING_GRANARY); b && amount; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->state == BUILDING_STATE_IN_USE) {
             if ((building_storage_get_state(b, resource, 1) < BUILDING_STORAGE_STATE_MAINTAINING) &&
                 building_storage_get_permission(BUILDING_STORAGE_PERMISSION_CAESAR, b)) {
@@ -285,6 +303,9 @@ int building_granaries_send_resources_to_trade_route(int resource, int amount)
 {
     // first go for emptying or non-getting, non-maintaining granaries with caesar permission
     for (building *b = building_first_of_type(BUILDING_GRANARY); b && amount; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->state == BUILDING_STATE_IN_USE) {
             if ((building_storage_get_empty_all(b->id) ||
                  building_storage_get_state(b, resource, 1) < BUILDING_STORAGE_STATE_GETTING) &&
@@ -302,6 +323,9 @@ int building_granaries_send_resources_to_trade_route(int resource, int amount)
     }
     // if that doesn't work, take it anyway
     for (building *b = building_first_of_type(BUILDING_GRANARY); b && amount; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->state == BUILDING_STATE_IN_USE) {
             int taken_loads = building_granary_try_remove_resource(b, resource, amount);
             amount -= taken_loads;
@@ -377,7 +401,7 @@ int building_granary_remove_for_getting_deliveryman(building *src, building *dst
     return max_amount;
 }
 
-int building_granary_determine_worker_task(building *granary)
+static int building_granary_determine_worker_task_in_town(building *granary)
 {
     int pct_workers = calc_percentage(granary->num_workers, model_get_building(granary->type)->laborers);
     if (pct_workers < 50) {
@@ -410,6 +434,15 @@ int building_granary_determine_worker_task(building *granary)
     return GRANARY_TASK_NONE;
 }
 
+// Co-op: goods stay in the town they belong to, see multiplayer_players_goods_reach
+int building_granary_determine_worker_task(building *granary)
+{
+    int town_before = multiplayer_players_begin_goods_of(granary);
+    int result = building_granary_determine_worker_task_in_town(granary);
+    multiplayer_players_end_goods(town_before);
+    return result;
+}
+
 void building_granaries_calculate_stocks(void)
 {
     non_getting_granaries.num_items = 0;
@@ -421,6 +454,9 @@ void building_granaries_calculate_stocks(void)
     }
 
     for (building *b = building_first_of_type(BUILDING_GRANARY); b; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->state != BUILDING_STATE_IN_USE || !b->has_road_access ||
             b->distance_from_entry <= 0 || b->has_plague) {
             continue;
@@ -472,6 +508,9 @@ building *building_granary_get_granary_needing_food(building *source, int resour
 
     int max_distance = config_get(CONFIG_GP_CH_FARMS_DELIVER_CLOSE) ? 64 : INFINITE;
     for (building *b = building_first_of_type(BUILDING_GRANARY); b; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->road_network_id != source->road_network_id || !building_granary_accepts_storage(b, resource, 0)) {
             continue;
         }
@@ -504,6 +543,9 @@ int building_granary_for_storing(int x, int y, int resource, int road_network_id
     int min_dist = INFINITE;
     int min_building_id = 0;
     for (building *b = building_first_of_type(BUILDING_GRANARY); b; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->road_network_id != road_network_id ||
             !building_granary_accepts_storage(b, resource, understaffed)) {
             continue;
@@ -536,6 +578,9 @@ int building_getting_granary_for_storing(int x, int y, int resource, int road_ne
     int min_dist = INFINITE;
     int min_building_id = 0;
     for (building *b = building_first_of_type(BUILDING_GRANARY); b; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->state != BUILDING_STATE_IN_USE || b->has_plague) {
             continue;
         }
@@ -576,7 +621,7 @@ int building_granary_amount_can_get_from(building *destination, building *origin
     return amount_gettable;
 }
 
-int building_granary_for_getting(building *src, map_point *dst, int min_amount)
+static int building_granary_for_getting_in_town(building *src, map_point *dst, int min_amount)
 {
     const building_storage *s_src = building_storage_get(src->storage_id);
     if (s_src->empty_all) {
@@ -599,6 +644,9 @@ int building_granary_for_getting(building *src, map_point *dst, int min_amount)
     int min_building_id = 0;
     for (int i = 0; i < non_getting_granaries.num_items; i++) {
         building *b = building_get(non_getting_granaries.building_ids[i]);
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (!config_get(CONFIG_GP_CH_GETTING_GRANARIES_GO_OFFROAD)) {
             if (b->road_network_id != src->road_network_id) {
                 continue;
@@ -620,11 +668,23 @@ int building_granary_for_getting(building *src, map_point *dst, int min_amount)
     return min_building_id;
 }
 
+// Co-op: goods stay in the town they belong to, see multiplayer_players_goods_reach
+int building_granary_for_getting(building *src, map_point *dst, int min_amount)
+{
+    int town_before = multiplayer_players_begin_goods_of(src);
+    int result = building_granary_for_getting_in_town(src, dst, min_amount);
+    multiplayer_players_end_goods(town_before);
+    return result;
+}
+
 void building_granary_bless(void)
 {
     int min_stored = INFINITE;
     building *min_building = 0;
     for (building *b = building_first_of_type(BUILDING_GRANARY); b; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->state != BUILDING_STATE_IN_USE || b->has_plague) {
             continue;
         }
@@ -655,6 +715,9 @@ void building_granary_warehouse_curse(int big)
     int max_stored = 0;
     building *max_building = 0;
     for (building *b = building_first_of_type(BUILDING_GRANARY); b; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->state != BUILDING_STATE_IN_USE || b->has_plague) {
             continue;
         }
@@ -668,6 +731,9 @@ void building_granary_warehouse_curse(int big)
         }
     }
     for (building *b = building_first_of_type(BUILDING_WAREHOUSE); b; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->state != BUILDING_STATE_IN_USE || b->has_plague) {
             continue;
         }
@@ -704,6 +770,9 @@ void building_granary_warehouse_curse(int big)
 void building_granary_update_built_granaries_capacity(void)
 {
     for (building *b = building_first_of_type(BUILDING_GRANARY); b; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         int total_units = 0;
         for (int resource = RESOURCE_MIN_FOOD; resource < RESOURCE_MAX_FOOD; resource++) {
             total_units += b->resources[resource];

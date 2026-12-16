@@ -24,6 +24,7 @@ typedef enum {
     MULTIPLAYER_COMMAND_ROTATE_MAP = 3, /**< params: direction, see game_orientation_execute_rotation */
     MULTIPLAYER_COMMAND_NUDGE_ANIMAL = 4, /**< params: see multiplayer_command_issue_animal_nudge */
     MULTIPLAYER_COMMAND_CALL = 5, /**< params: number of the action, then its values, see multiplayer/call.h */
+    MULTIPLAYER_COMMAND_TEST_SPLIT_CITY = 6, /**< params: player. Tests only: the east half of the city becomes that player's town */
     MULTIPLAYER_COMMAND_TYPE_MAX
 } multiplayer_command_type;
 

@@ -462,7 +462,9 @@ static int provide_market_goods(int market_building_id, int x, int y)
             int building_id = map_building_at(grid_offset);
             if (building_id) {
                 building *b = building_get(building_id);
-                if (b->house_size && b->house_population > 0) {
+                // Co-op: the goods of a market are for the houses of the player who owns it
+                if (b->house_size && b->house_population > 0 && (!multiplayer_players_enabled() ||
+                    multiplayer_players_owner_of(b) == multiplayer_players_owner_of(market))) {
                     distribute_market_resources(b, market);
                     serviced++;
                 }

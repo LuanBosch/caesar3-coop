@@ -1,5 +1,7 @@
 #include "service.h"
 
+#include "multiplayer/players.h"
+
 #include "assets/assets.h"
 #include "building/building.h"
 #include "building/market.h"
@@ -273,6 +275,9 @@ static int fight_plague(figure *f, int force)
     // If no docks, find in warehouses
     if (!building_with_plague_id) {
         for (building *warehouse = building_first_of_type(BUILDING_WAREHOUSE); warehouse; warehouse = warehouse->next_of_type) {
+            if (!multiplayer_players_goods_reach(warehouse)) {
+                continue;
+            }
             if (warehouse->has_plague) {
                 building_with_plague_id = warehouse->id;
                 break;
@@ -282,6 +287,9 @@ static int fight_plague(figure *f, int force)
         // If no warehouse, find in granaries
         if (!building_with_plague_id) {
             for (building *granary = building_first_of_type(BUILDING_GRANARY); granary; granary = granary->next_of_type) {
+                if (!multiplayer_players_goods_reach(granary)) {
+                    continue;
+                }
                 if (granary->has_plague) {
                     building_with_plague_id = granary->id;
                     break;

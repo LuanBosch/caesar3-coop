@@ -1,5 +1,7 @@
 #include "resource.h"
 
+#include "multiplayer/players.h"
+
 #include "building/building.h"
 #include "building/caravanserai.h"
 #include "building/count.h"
@@ -42,16 +44,38 @@ static struct {
     resource_list food_list;
 } potential;
 
+// Co-op: a screen shows the player what their own town has in store. The simulation and the orders of the
+// players keep working with the sums of the whole map.
+static int count_in_town(int town, building_type storage_type, resource_type resource)
+{
+    int total = 0;
+    for (building *b = building_first_of_type(storage_type); b; b = b->next_of_type) {
+        if (b->state == BUILDING_STATE_IN_USE && multiplayer_players_owner_of(b) == town) {
+            total += storage_type == BUILDING_GRANARY ?
+                building_granary_get_amount(b, resource) : building_warehouse_get_amount(b, resource);
+        }
+    }
+    return total;
+}
+
 int city_resource_count_food_on_granaries(resource_type food)
 {
     if (!resource_is_food(food)) {
         return 0;
+    }
+    int town = multiplayer_players_town_on_screen();
+    if (town >= 0) {
+        return count_in_town(town, BUILDING_GRANARY, food);
     }
     return city_data.resource.granary_food_stored[food];
 }
 
 int city_resource_count_warehouses_amount(resource_type resource)
 {
+    int town = multiplayer_players_town_on_screen();
+    if (town >= 0) {
+        return count_in_town(town, BUILDING_WAREHOUSE, resource);
+    }
     return city_data.resource.stored_in_warehouses[resource];
 }
 
@@ -116,6 +140,9 @@ int city_resource_get_available_empty_space_granaries(resource_type food)
     }
 
     for (building *b = building_first_of_type(BUILDING_GRANARY); b; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->state != BUILDING_STATE_IN_USE) {
             continue;
         }
@@ -130,6 +157,9 @@ int city_resource_get_available_empty_space_warehouses(resource_type resource)
 {
     int available_storage = 0;
     for (building *b = building_first_of_type(BUILDING_WAREHOUSE); b; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->state != BUILDING_STATE_IN_USE) {
             continue;
         }
@@ -323,6 +353,9 @@ void city_resource_calculate_warehouse_stocks(void)
         city_data.resource.stored_in_warehouses[i] = 0;
     }
     for (building *b = building_first_of_type(BUILDING_WAREHOUSE); b; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->state == BUILDING_STATE_IN_USE) {
             b->has_road_access = 0;
             if (map_has_road_access_warehouse(b->x, b->y, 0)) {
@@ -331,6 +364,9 @@ void city_resource_calculate_warehouse_stocks(void)
         }
     }
     for (building *b = building_first_of_type(BUILDING_WAREHOUSE_SPACE); b; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->state != BUILDING_STATE_IN_USE) {
             continue;
         }
@@ -466,6 +502,9 @@ static void calculate_available_food(void)
     city_data.resource.granaries.not_operating = 0;
     city_data.resource.granaries.not_operating_with_food = 0;
     for (building *b = building_first_of_type(BUILDING_GRANARY); b; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (b->state != BUILDING_STATE_IN_USE) {
             continue;
         }

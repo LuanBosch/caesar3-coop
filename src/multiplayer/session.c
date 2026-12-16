@@ -17,6 +17,7 @@
 #include "core/string.h"
 #include "core/time.h"
 #include "editor/editor.h"
+#include "figure/action.h"
 #include "figure/formation.h"
 #include "game/file.h"
 #include "game/file_io.h"
@@ -69,8 +70,8 @@
 // The name of this version of the co-op game. Two copies only play together when they carry the same name,
 // whatever computer they were built for (Windows, Mac). Give it a new name with every change that the
 // other copies must have too. "coop 3" came with release 3 (money per player, lending legions, chat),
-// "coop 4" with release 4 (a workforce of their own for every player).
-#define COOP_VERSION "coop 4"
+// "coop 4" with release 4 (a workforce of their own for every player), "coop 5" with release 5 (own goods).
+#define COOP_VERSION "coop 5"
 
 #define CHECKSUM_INTERVAL 50       // ticks: once per game day
 #define ADVISOR_REFRESH_INTERVAL 50 // ticks: one game day
@@ -315,6 +316,7 @@ static struct {
         int frames;
         int desync_done;
         int drop_done;
+        int split_done;
         int lends_sent;
         int lines_said;
         int dumps_written;
@@ -2873,6 +2875,14 @@ static void run_test_hooks(time_millis now)
             test_lend_and_talk();
         }
     }
+    if (data.have_state && data.role == MULTIPLAYER_ROLE_HOST && options->split_city_after_seconds > 0 &&
+        !data.test.split_done && now - data.started_at > (time_millis) options->split_city_after_seconds * 1000 &&
+        multiplayer_players_get(1)->in_use) {
+        data.test.split_done = 1;
+        int32_t player = 1;
+        session_log("TEST: the east half of the city goes to player 1");
+        multiplayer_command_issue(MULTIPLAYER_COMMAND_TEST_SPLIT_CITY, 1, &player);
+    }
     if (data.have_state && options->desync_after_seconds > 0 && !data.test.desync_done &&
         now - data.started_at > (time_millis) options->desync_after_seconds * 1000) {
         data.test.desync_done = 1;
@@ -2925,6 +2935,10 @@ static void run_test_hooks(time_millis now)
                     employed, missing);
             }
         }
+        int trip_figure, trip_building, recent_trips;
+        int trips = figure_action_trips_outside_town(&trip_figure, &trip_building, &recent_trips);
+        session_log("TEST: goods walkers on their way to another player's building: %d in all, %d in the last 500 "
+            "ticks (last: walker type %d to building type %d)", trips, recent_trips, trip_figure, trip_building);
         session_log("TEST: workforce of the whole map: %d at work, %d without work, %d missing",
             city_labor_workers_employed(), city_labor_workers_unemployed(), city_labor_workers_needed());
         int own_in, own_out, shared_in, shared_out;

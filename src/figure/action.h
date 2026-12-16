@@ -178,4 +178,13 @@ enum {
 
 void figure_action_handle(void);
 
+/**
+ * Co-op, for tests: how many times (counted every tick) a walker that carries goods for one player's town
+ * was on its way to a building of another player. It should stay at 0.
+ * @param figure_type Receives the type of the last such walker
+ * @param building_type Receives the type of the building it was going to
+ * @param recent Receives the number of the last full stretch of 500 ticks
+ */
+int figure_action_trips_outside_town(int *figure_type, int *building_type, int *recent);
+
 #endif // FIGURE_ACTION_H

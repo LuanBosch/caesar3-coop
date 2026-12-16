@@ -1,5 +1,7 @@
 #include "docker.h"
 
+#include "multiplayer/players.h"
+
 #include "building/building.h"
 #include "building/granary.h"
 #include "building/market.h"
@@ -145,6 +147,9 @@ static unsigned int get_closest_building_for_import(int x, int y, int city_id, b
     int min_distance = INFINITE;
     int min_building_id = 0;
     for (building *b = building_first_of_type(BUILDING_WAREHOUSE); b; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
 
         if (is_invalid_destination(b, dock) ||
             !building_warehouse_maximum_receptible_amount(b, resource)) {
@@ -164,6 +169,9 @@ static unsigned int get_closest_building_for_import(int x, int y, int city_id, b
     }
     if (resource_is_food(resource)) {
         for (building *b = building_first_of_type(BUILDING_GRANARY); b; b = b->next_of_type) {
+            if (!multiplayer_players_goods_reach(b)) {
+                continue;
+            }
             if (is_invalid_destination(b, dock) ||
                 !building_granary_maximum_receptible_amount(b, resource)) {
                 continue;
@@ -205,6 +213,9 @@ static int get_closest_building_for_export(int x, int y, int city_id, building *
     int min_distance = INFINITE;
     int min_building_id = 0;
     for (building *b = building_first_of_type(BUILDING_WAREHOUSE); b; b = b->next_of_type) {
+        if (!multiplayer_players_goods_reach(b)) {
+            continue;
+        }
         if (is_invalid_destination(b, dock)) {
             continue;
         }
@@ -222,6 +233,9 @@ static int get_closest_building_for_export(int x, int y, int city_id, building *
     }
     if (resource_is_food(resource) && config_get(CONFIG_GP_CH_ALLOW_EXPORTING_FROM_GRANARIES)) {
         for (building *b = building_first_of_type(BUILDING_GRANARY); b; b = b->next_of_type) {
+            if (!multiplayer_players_goods_reach(b)) {
+                continue;
+            }
             if (is_invalid_destination(b, dock) ||
                 !building_granary_get_amount(b, resource)) {
                 continue;
