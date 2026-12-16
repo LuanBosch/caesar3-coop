@@ -94,6 +94,15 @@ static void sleep_ms(int ms)
 #define MAX_MESSAGE_SIZE (4 * 1024 * 1024)
 #define READ_CHUNK 65536
 
+// A connection on which nothing is said for a while gets dropped somewhere on the way, and neither end is
+// told. So the game asks "PING" every few seconds and the server answers "PONG". The game hears nothing of
+// these. When no answer (and nothing else) has come for the time of three questions, the connection is
+// dead, whatever the system says about it, and is reported as closed.
+#define PING_INTERVAL_MS 7000
+#define SILENCE_LIMIT_MS 22000
+#define PING_TEXT "PING"
+#define PONG_TEXT "PONG"
+
 #define OPCODE_CONTINUATION 0x0
 #define OPCODE_TEXT 0x1
 #define OPCODE_BINARY 0x2
@@ -127,6 +136,8 @@ struct multiplayer_wslink {
     message *handed_out;
     volatile int open;
     volatile int stop;
+    volatile uint64_t last_heard_ms; // when the server last said anything
+    volatile int is_cut_off;         // for the tests: nothing gets through any more, and nobody is told
 
     // the game's own websocket code
     socket_handle socket;
@@ -233,8 +244,31 @@ static int append(byte_buffer *buffer, const uint8_t *data, size_t size)
     return 1;
 }
 
+static uint64_t now_ms(void)
+{
+#ifdef _WIN32
+    return GetTickCount64();
+#else
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    return (uint64_t) now.tv_sec * 1000 + (uint64_t) now.tv_nsec / 1000000;
+#endif
+}
+
+static int is_silent_too_long(const multiplayer_wslink *link)
+{
+    return now_ms() - link->last_heard_ms > SILENCE_LIMIT_MS;
+}
+
 static int deliver(multiplayer_wslink *link, int is_text, const uint8_t *data, size_t size)
 {
+    if (link->is_cut_off) {
+        return 1; // lost on the way
+    }
+    link->last_heard_ms = now_ms();
+    if (is_text && size == sizeof(PONG_TEXT) - 1 && memcmp(data, PONG_TEXT, size) == 0) {
+        return 1; // the answer to our own question: not for the game
+    }
     message *m = create_message(is_text, data, size);
     if (!m) {
         return 0;
@@ -736,6 +770,7 @@ THREAD_FUNCTION(own_io_thread)
     if (alive && link->raw.size) {
         alive = handle_frames(link);
     }
+    uint64_t last_ping = now_ms();
     while (alive && !link->stop) {
         int busy = 0;
         for (;;) {
@@ -746,11 +781,20 @@ THREAD_FUNCTION(own_io_thread)
                 break;
             }
             busy = 1;
-            alive = write_frame(link, m->is_text ? OPCODE_TEXT : OPCODE_BINARY, m->data, m->size);
+            if (!link->is_cut_off) {
+                alive = write_frame(link, m->is_text ? OPCODE_TEXT : OPCODE_BINARY, m->data, m->size);
+            }
             free(m);
             if (!alive) {
                 break;
             }
+        }
+        if (alive && !link->is_cut_off && now_ms() - last_ping >= PING_INTERVAL_MS) {
+            last_ping = now_ms();
+            alive = write_frame(link, OPCODE_TEXT, (const uint8_t *) PING_TEXT, sizeof(PING_TEXT) - 1);
+        }
+        if (alive && is_silent_too_long(link)) {
+            alive = 0; // nobody is there any more
         }
         while (alive) {
             int received = stream_read(link, buffer, READ_CHUNK);
@@ -796,6 +840,7 @@ static int own_open(multiplayer_wslink *link, const link_address *address, int t
     if (!upgrade(link, address, timeout_ms, status)) {
         return 0;
     }
+    link->last_heard_ms = now_ms();
     link->open = 1;
     link->io_thread_started = thread_start(&link->io_thread, own_io_thread, link);
     if (!link->io_thread_started) {
@@ -843,9 +888,8 @@ THREAD_FUNCTION(winhttp_reader)
         DWORD received = 0;
         WINHTTP_WEB_SOCKET_BUFFER_TYPE type = WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE;
         DWORD error = WinHttpWebSocketReceive(link->http_socket, buffer, READ_CHUNK, &received, &type);
-        if (error == ERROR_WINHTTP_TIMEOUT) {
-            continue;
-        }
+        // Every error ends the connection, a timeout too: Windows gives a websocket up when a read times
+        // out, and every further read then fails at once. The owner opens a new connection.
         if (error != NO_ERROR || type == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE) {
             break;
         }
@@ -877,15 +921,31 @@ THREAD_FUNCTION(winhttp_reader)
 THREAD_FUNCTION(winhttp_writer)
 {
     multiplayer_wslink *link = argument;
+    uint64_t last_ping = now_ms();
     while (link->open && !link->stop) {
+        if (is_silent_too_long(link)) {
+            // Nobody is there any more, though Windows has not noticed: the reader may wait forever
+            link->open = 0;
+            break;
+        }
+        if (!link->is_cut_off && now_ms() - last_ping >= PING_INTERVAL_MS) {
+            last_ping = now_ms();
+            if (WinHttpWebSocketSend(link->http_socket, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE,
+                (PVOID) PING_TEXT, sizeof(PING_TEXT) - 1) != NO_ERROR) {
+                link->open = 0;
+                break;
+            }
+        }
         lock_enter(&link->lock);
         message *m = pop(&link->outbox);
         lock_leave(&link->lock);
         if (!m) {
-            WaitForSingleObject(link->wake, 20);
+            if (WaitForSingleObject(link->wake, 20) == WAIT_FAILED) {
+                Sleep(20);
+            }
             continue;
         }
-        DWORD error = WinHttpWebSocketSend(link->http_socket,
+        DWORD error = link->is_cut_off ? NO_ERROR : WinHttpWebSocketSend(link->http_socket,
             m->is_text ? WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE : WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE,
             m->size ? m->data : 0, (DWORD) m->size);
         free(m);
@@ -938,10 +998,12 @@ static int winhttp_open(multiplayer_wslink *link, const link_address *address, i
         WinHttpCloseHandle(request);
     }
     if (link->http_socket) {
-        // A quiet connection is not a broken one
-        DWORD never = 0xffffffff;
-        WinHttpSetOption(link->http_socket, WINHTTP_OPTION_RECEIVE_TIMEOUT, &never, sizeof(never));
+        // The server answers our question every few seconds: a read that waits a minute waits for nobody.
+        // (That it ends then is the second net: the writer judges the silence before.)
+        DWORD read_timeout = 60000;
+        WinHttpSetOption(link->http_socket, WINHTTP_OPTION_RECEIVE_TIMEOUT, &read_timeout, sizeof(read_timeout));
         link->wake = CreateEvent(NULL, FALSE, FALSE, NULL);
+        link->last_heard_ms = now_ms();
         link->open = 1;
         link->reader_started = thread_start(&link->reader, winhttp_reader, link);
         link->writer_started = thread_start(&link->writer, winhttp_writer, link);
@@ -1108,6 +1170,13 @@ void multiplayer_wslink_break(multiplayer_wslink *link)
     }
 #endif
     link->open = 0;
+}
+
+void multiplayer_wslink_cut_off(multiplayer_wslink *link)
+{
+    if (link) {
+        link->is_cut_off = 1;
+    }
 }
 
 void multiplayer_wslink_close(multiplayer_wslink *link)

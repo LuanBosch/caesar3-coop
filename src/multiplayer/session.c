@@ -338,6 +338,7 @@ static struct {
         int split_done;
         int rates_done;
         int room_drop_done;
+        int room_cut_done;
         int lends_sent;
         int lines_said;
         int dumps_written;
@@ -1089,8 +1090,9 @@ static void host_look_after_room(time_millis now)
         return;
     }
     if (!data.host.room_is_lost) {
+        // The first try to get the room back follows at once
         data.host.room_is_lost = 1;
-        data.host.room_next_try = now + ROOM_RETRY_INTERVAL_MS;
+        data.host.room_next_try = now;
         session_log("lost the connection to the relay, room %s waits", multiplayer_relay_room_code(data.host.room));
         return;
     }
@@ -2023,9 +2025,11 @@ static void client_update(time_millis now)
     if (data.role != MULTIPLAYER_ROLE_CLIENT) {
         return;
     }
-    if (open && data.client.welcomed && data.client.last_message_at &&
+    if (open && data.client.welcomed && data.have_state && data.client.last_message_at &&
         now - data.client.last_message_at > HOST_GONE_MS) {
-        // A cable that was pulled or a Wi-Fi that went away leaves the connection looking open
+        // A cable that was pulled or a Wi-Fi that went away leaves the connection looking open.
+        // Only in the city, where the host speaks all the time: a host that is still choosing a city in
+        // the menu says nothing for as long as that takes, and the players who wait for it stay.
         open = 0;
     }
     if (open && data.test.options.drop_after_seconds > 0 && !data.test.drop_done && data.have_state &&
@@ -2036,7 +2040,11 @@ static void client_update(time_millis now)
         open = 0;
     }
     if (!open) {
-        if (data.client.welcomed && data.have_state) {
+        // A player in the city comes back by itself. So does a player who joined with a room code and is
+        // still waiting for the city: the relay sends everybody out when the host has to reconnect, and
+        // the room is there again a moment later. (A host that refuses a player says so first.)
+        int by_room_code = strncmp(data.client.address, ROOM_ADDRESS_PREFIX, strlen(ROOM_ADDRESS_PREFIX)) == 0;
+        if ((data.client.welcomed && data.have_state) || by_room_code) {
             client_start_rejoining(now);
         } else {
             client_leave("the connection to the host was lost", 1);
@@ -3016,6 +3024,12 @@ static void run_test_hooks(time_millis now)
         data.test.room_drop_done = 1;
         session_log("TEST: the host's connection to the relay breaks");
         multiplayer_relay_test_break_room(data.host.room);
+    }
+    if (data.role == MULTIPLAYER_ROLE_HOST && options->cut_room_after_seconds > 0 && !data.test.room_cut_done &&
+        data.host.room && now - data.started_at > (time_millis) options->cut_room_after_seconds * 1000) {
+        data.test.room_cut_done = 1;
+        session_log("TEST: the host's connection to the relay dies silently");
+        multiplayer_relay_test_cut_room_off(data.host.room);
     }
     if (data.have_state && options->rates_after_seconds > 0 && !data.test.rates_done &&
         now - data.started_at > (time_millis) options->rates_after_seconds * 1000) {

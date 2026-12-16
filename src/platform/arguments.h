@@ -35,6 +35,7 @@ typedef struct {
         int test_rates_after_seconds;
         int host_room;
         int test_drop_room_after_seconds;
+        int test_cut_room_after_seconds;
         int test_split_city_bands;
         const char *test_room_code;
         const char *relay_url;

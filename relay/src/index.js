@@ -13,6 +13,10 @@
 // To a joiner:   text "OK"; binary [bytes from the host]
 // From a joiner: binary [bytes for the host]
 //
+// Every connection sends the text "PING" every few seconds and gets "PONG" back. That keeps a quiet
+// connection from being dropped on the way, and lets both ends tell when the other has silently gone:
+// the game by the missing answer, the relay by how long ago a host last asked.
+//
 // One room is one Durable Object, named by its code.
 
 import { DurableObject } from "cloudflare:workers";
@@ -22,6 +26,8 @@ const CODE_LENGTH = 5;
 const MAX_JOINERS = 6;                  // three play; the others are connections that are being replaced
 const HOST_GRACE_MS = 10 * 60 * 1000;   // how long a room waits for a host whose connection dropped
 const MAX_MESSAGE_BYTES = 128 * 1024;
+// A host that sends "PING" (every 7 seconds) and has not done so for this long is gone without a goodbye
+const HOST_SILENT_MS = 30 * 1000;
 
 function randomCode() {
   const bytes = crypto.getRandomValues(new Uint8Array(CODE_LENGTH));
@@ -84,8 +90,31 @@ export default {
 };
 
 export class Room extends DurableObject {
+  constructor(ctx, env) {
+    super(ctx, env);
+    // Answered without waking the room, so a room where nobody plays costs nothing
+    this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("PING", "PONG"));
+  }
+
   host() {
     return this.ctx.getWebSockets("host")[0];
+  }
+
+  // A host whose connection died without a goodbye: it used to ask "PING" and has stopped.
+  // A host of an older version of the game never asks, and cannot be judged this way.
+  hostIsSilent(host) {
+    const lastAsked = host && this.ctx.getWebSocketAutoResponseTimestamp(host);
+    return !!lastAsked && Date.now() - lastAsked.getTime() > HOST_SILENT_MS;
+  }
+
+  async noteHostGone(room) {
+    room.hostLostAt = Date.now();
+    await this.ctx.storage.put("room", room);
+    await this.ctx.storage.setAlarm(Date.now() + HOST_GRACE_MS + 5000);
+    // The joiners notice at once, and try to come back for as long as the room waits for its host
+    for (const joiner of this.ctx.getWebSockets("joiner")) {
+      joiner.close(4001, "the host is gone");
+    }
   }
 
   acceptHost(room) {
@@ -100,7 +129,14 @@ export class Room extends DurableObject {
     const url = new URL(request.url);
     const [action, code] = url.pathname.split("/").filter(Boolean);
     let room = await this.ctx.storage.get("room");
-    const host = this.host();
+    let host = this.host();
+    if (room && host && this.hostIsSilent(host)) {
+      // Nobody is behind this connection any more: the room waits for its host, as after a goodbye
+      host.serializeAttachment({ host: true, replaced: true });
+      host.close(4004, "the host stopped answering");
+      host = undefined;
+      await this.noteHostGone(room);
+    }
     const waitingForHost = room && !host && Date.now() - (room.hostLostAt || 0) < HOST_GRACE_MS;
 
     if (action === "open") {
@@ -123,6 +159,10 @@ export class Room extends DurableObject {
       if (host) {
         host.serializeAttachment({ host: true, replaced: true });
         host.close(4002, "replaced by a new connection of the host");
+      }
+      // Whoever was in the room talked to the old connection of the host: they come in again
+      for (const joiner of this.ctx.getWebSockets("joiner")) {
+        joiner.close(4001, "the host came back on a new connection");
       }
       room.hostLostAt = 0;
       await this.ctx.storage.put("room", room);
@@ -193,13 +233,7 @@ export class Room extends DurableObject {
       }
       const room = await this.ctx.storage.get("room");
       if (room) {
-        room.hostLostAt = Date.now();
-        await this.ctx.storage.put("room", room);
-        await this.ctx.storage.setAlarm(Date.now() + HOST_GRACE_MS + 5000);
-      }
-      // The joiners notice at once, and try to come back for as long as the room waits for its host
-      for (const joiner of this.ctx.getWebSockets("joiner")) {
-        joiner.close(4001, "the host is gone");
+        await this.noteHostGone(room);
       }
     } else if (who.id) {
       const host = this.host();

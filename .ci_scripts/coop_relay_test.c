@@ -45,9 +45,97 @@ static int next(multiplayer_wslink *link, int *is_text, const uint8_t **data, si
     return 0;
 }
 
+// A host that stays for a while and sends back whatever a joiner sends: the other end for a joiner on
+// another computer (coop_relay_test URL --host-echo SECONDS)
+static int host_echo(const char *base, int seconds)
+{
+    char url[512];
+    int status = 0;
+    int is_text;
+    const uint8_t *data;
+    size_t size;
+    snprintf(url, sizeof(url), "%s/v1/host", base);
+    multiplayer_wslink *host = multiplayer_wslink_open(url, 10000, &status);
+    char code[16] = "";
+    if (!host || !next(host, &is_text, &data, &size) || sscanf((const char *) data, "ROOM %15s", code) != 1) {
+        printf("could not open a room (status %d)\n", status);
+        return 1;
+    }
+    printf("ROOM %s\n", code);
+    fflush(stdout);
+    int echoed = 0;
+    double end = now_ms() + seconds * 1000.0;
+    while (now_ms() < end && multiplayer_wslink_is_open(host)) {
+        if (!multiplayer_wslink_receive(host, &is_text, &data, &size)) {
+            sleep_ms(5);
+            continue;
+        }
+        if (is_text) {
+            printf("%.0f s: the relay says %s\n", (now_ms() - (end - seconds * 1000.0)) / 1000, (const char *) data);
+        } else {
+            multiplayer_wslink_send(host, 0, data, size);
+            echoed++;
+        }
+        fflush(stdout);
+    }
+    printf("the host %s; it sent back %d messages\n", multiplayer_wslink_is_open(host) ? "stayed connected" : "LOST its connection", echoed);
+    multiplayer_wslink_close(host);
+    return 0;
+}
+
+// Joins a room that a host on another computer keeps open with --host-echo, after waiting a while in
+// silence as a player does who waits for the host's city (coop_relay_test URL --join CODE [QUIET_SECONDS])
+static int join_and_talk(const char *base, const char *code, int quiet_seconds)
+{
+    char url[512];
+    int status = 0;
+    int is_text;
+    const uint8_t *data;
+    size_t size;
+    snprintf(url, sizeof(url), "%s/v1/join/%s", base, code);
+    multiplayer_wslink *joiner = multiplayer_wslink_open(url, 10000, &status);
+    check("the joiner gets into the room of the other computer", joiner != 0);
+    if (!joiner) {
+        printf("     (status %d)\n", status);
+        return 1;
+    }
+    check("it is told it is in", next(joiner, &is_text, &data, &size) && is_text && strcmp((const char *) data, "OK") == 0);
+    for (int round = 0; round < 2; round++) {
+        double total = 0;
+        int passed = 1;
+        for (int i = 0; i < 30 && passed; i++) {
+            uint8_t out[700];
+            size_t length = 20 + (size_t) i * 20;
+            memset(out, i + round, length);
+            double sent = now_ms();
+            multiplayer_wslink_send(joiner, 0, out, length);
+            passed = next(joiner, &is_text, &data, &size) && !is_text && size == length && data[0] == i + round &&
+                data[length - 1] == i + round;
+            total += now_ms() - sent;
+        }
+        check(round ? "and again after the quiet wait" : "30 messages go to the host on the other computer and come back", passed);
+        printf("     (there and back: %.0f ms on average)\n", total / 30);
+        if (!round) {
+            printf("     (now %d s of saying nothing)\n", quiet_seconds);
+            fflush(stdout);
+            sleep_ms(quiet_seconds * 1000);
+            check("the connection is still there after the quiet wait", multiplayer_wslink_is_open(joiner));
+        }
+    }
+    multiplayer_wslink_close(joiner);
+    printf(failures ? "%d checks FAILED\n" : "all checks passed\n", failures);
+    return failures ? 1 : 0;
+}
+
 int main(int argc, char **argv)
 {
     const char *base = argc > 1 ? argv[1] : "ws://127.0.0.1:8787";
+    if (argc > 3 && strcmp(argv[2], "--host-echo") == 0) {
+        return host_echo(base, atoi(argv[3]));
+    }
+    if (argc > 3 && strcmp(argv[2], "--join") == 0) {
+        return join_and_talk(base, argv[3], argc > 4 ? atoi(argv[4]) : 45);
+    }
     if (argc > 2 && strcmp(argv[2], "--own") == 0) {
         multiplayer_wslink_use_own_code(1);
     }

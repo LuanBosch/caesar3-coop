@@ -4,6 +4,11 @@ name: Co-op room code test (Mac)
 # Started by hand only.
 on:
   workflow_dispatch:
+    inputs:
+      room_code:
+        description: 'A room that a host on another computer keeps open (coop_relay_test URL --host-echo SECONDS): the Mac joins it. Empty: the Mac is host and joiner itself.'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -25,4 +30,8 @@ jobs:
           sw_vers
           uname -m
           cc -std=gnu99 -Wall -Wextra -Isrc .ci_scripts/coop_relay_test.c src/multiplayer/wslink.c -framework Security -framework CoreFoundation -o relay_test
-          ./relay_test wss://caesar3-coop-relay.luanbosch123.workers.dev
+          if [ -n "${{ inputs.room_code }}" ]; then
+            ./relay_test wss://caesar3-coop-relay.luanbosch123.workers.dev --join "${{ inputs.room_code }}" 45
+          else
+            ./relay_test wss://caesar3-coop-relay.luanbosch123.workers.dev
+          fi

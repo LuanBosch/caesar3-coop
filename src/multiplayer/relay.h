@@ -86,6 +86,11 @@ multiplayer_connection *multiplayer_relay_accept(multiplayer_relay_room *room);
 void multiplayer_relay_test_break_room(multiplayer_relay_room *room);
 
 /**
+ * For the tests: the host's connection to the relay dies silently: nothing gets through and nobody is told
+ */
+void multiplayer_relay_test_cut_room_off(multiplayer_relay_room *room);
+
+/**
  * Closes the room. Connections of players in it that are still open must be closed first.
  */
 void multiplayer_relay_close_room(multiplayer_relay_room *room);

@@ -28,7 +28,7 @@ const status = (path) => new Promise((resolve) => {
   request.on("error", () => resolve(0));
   request.end();
 });
-const closedWith = async (ws, ms = 4000) => { for (let waited = 0; waited < ms && ws.closed === undefined; waited += 50) await new Promise((r) => setTimeout(r, 50)); return ws.closed; };
+const closedWith = async (ws, ms = 12000) => { for (let waited = 0; waited < ms && ws.closed === undefined; waited += 50) await new Promise((r) => setTimeout(r, 50)); return ws.closed; };
 const bytes = (...b) => new Uint8Array(b).buffer;
 const hex = (d) => d instanceof ArrayBuffer ? [...new Uint8Array(d)].join(",") : String(d);
 
@@ -74,6 +74,26 @@ check("the host comes back to the same room", (await next(back)) === "ROOM " + c
 const j4 = await open("/v1/join/" + code);
 check("joiners get in again", (await next(j4)) === "OK" && /^JOIN/.test(await next(back)));
 j4.send(bytes(1)); await next(back);
+
+// Keeping a quiet connection alive, and telling a host that has silently gone
+back.send("PING");
+check("a question gets its answer", (await next(back)) === "PONG");
+j4.send("PING");
+check("a joiner's question gets its answer too", (await next(j4)) === "PONG");
+check("the answers stay with whoever asked", (await next(back, 300)) === undefined);
+if (process.argv.includes("--slow")) {
+  // The host asked once and then says nothing more, like a connection that died on the way
+  console.log("     (waiting 36 s for the relay to see that the host has gone quiet)");
+  await new Promise((r) => setTimeout(r, 36000));
+  check("a host that stopped asking counts as away", await status("/v1/join/" + code) === 503);
+  check("its joiners were sent away", (await closedWith(j4, 12000)) === 4001, "closed with " + j4.closed);
+  const again = await open("/v1/host/" + code + "?token=" + token);
+  check("and the host can come back to its room", again && (await next(again)) === "ROOM " + code + " " + token);
+  const j5 = await open("/v1/join/" + code);
+  check("after which joiners get in again", j5 && (await next(j5)) === "OK");
+  if (again) again.close();
+  if (j5) j5.close();
+}
 back.close(); j4.close();
 console.log(failed ? failed + " checks FAILED" : "all checks passed");
 setTimeout(() => process.exit(failed ? 1 : 0), 300);

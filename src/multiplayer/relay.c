@@ -406,6 +406,13 @@ void multiplayer_relay_test_break_room(multiplayer_relay_room *room)
     }
 }
 
+void multiplayer_relay_test_cut_room_off(multiplayer_relay_room *room)
+{
+    if (room) {
+        multiplayer_wslink_cut_off(room->link);
+    }
+}
+
 void multiplayer_relay_close_room(multiplayer_relay_room *room)
 {
     if (!room) {

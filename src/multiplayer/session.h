@@ -47,6 +47,7 @@ typedef struct {
     int split_city_after_seconds; /**< Host: gives the east half of the city to player 1 after this many seconds */
     int split_city_bands;        /**< With split_city_after_seconds: bands of this many tiles, a player each */
     int drop_room_after_seconds; /**< Host: breaks its connection to the relay for room codes once */
+    int cut_room_after_seconds;  /**< Host: its connection to the relay dies silently once, nobody is told */
     int rates_after_seconds;     /**< Sets the tax rate and wages of the own town: generous for players 0 and 2,
                                       harsh for players 1 and 3 */
     const char *dump_dir;        /**< Writes the whole city state to sub folders of this folder, see below */

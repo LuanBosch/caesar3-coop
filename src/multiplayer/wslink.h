@@ -64,6 +64,12 @@ void multiplayer_wslink_close(multiplayer_wslink *link);
 void multiplayer_wslink_break(multiplayer_wslink *link);
 
 /**
+ * For the tests: from now on nothing gets through in either direction, and neither end is told, as when
+ * a connection dies somewhere on the way. The game has to find out by itself.
+ */
+void multiplayer_wslink_cut_off(multiplayer_wslink *link);
+
+/**
  * For the tests: makes Windows use the game's own websocket code as well, which cannot encrypt there
  */
 void multiplayer_wslink_use_own_code(int use);
