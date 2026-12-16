@@ -1,0 +1,151 @@
+CAESAR 3 CO-OP
+==============
+
+Up to four players build on the same map as allies. Each of you builds a
+town of your own with your own money. The people, the food and the goals of
+the mission count for everybody together, and you defend the map together.
+
+
+WHAT YOU NEED
+-------------
+1. Your own copy of Caesar 3, installed on your computer (Steam or GOG).
+   This package does not contain the game itself.
+2. This folder, unzipped somewhere on your computer (for example the Desktop).
+   Every player must use the same version of the co-op game. Two different
+   versions refuse to play together.
+   This package is for Windows. Players on a Mac use the Mac package
+   (Caesar3-Coop-Mac.zip) and play in the same game.
+
+
+FIRST START
+-----------
+1. Open this folder and double-click  augustus.exe
+2. Windows may show "Windows protected your PC". Click "More info" and then
+   "Run anyway". (The program is home-made and has no paid signature.)
+3. The first time, the game asks where Caesar 3 is. Choose the folder that
+   contains the file c3.eng. With Steam that is usually
+       C:\Program Files (x86)\Steam\steamapps\common\Caesar 3
+   or the folder "C3" inside it. If you pick the wrong one it asks again.
+
+
+PLAYING TOGETHER
+----------------
+One player is the HOST. The city lives on the host's computer, and the host
+picks the mission or the saved game.
+
+The host:
+1. On the main menu click "Co-op game".
+2. Type your name and click "Host a game".
+   If Windows asks whether the game may use the network, click "Allow".
+3. The screen shows the addresses of your computer. Tell the others which
+   one to use (see CONNECTING below).
+4. Go back to the main menu and start a mission or load a saved game,
+   as you always do. Everybody who has joined gets the city automatically.
+
+Everybody else:
+1. On the main menu click "Co-op game".
+2. Type your name and the host's address, then click "Join a game".
+3. Wait. As soon as the host has opened a city it appears on your screen.
+   You can also join while the host is already playing.
+
+Always use the same name. The game remembers your money by your name, so you
+get your own purse back when you play again another day.
+
+
+CONNECTING
+----------
+Same house, same Wi-Fi:
+   Use the host's address that starts with 192.168. or 10.
+
+Over the internet (the easy way, recommended):
+   Everybody installs the free program Tailscale (tailscale.com) and signs in.
+   The host invites the others to their Tailscale network ("Share" or
+   "Invite users" on the Tailscale website). Then use the host's address that
+   starts with 100.  It works like being on the same Wi-Fi.
+
+Over the internet (without extra programs):
+   The host opens TCP port 28280 on their internet router and points it to
+   their computer ("port forwarding"). The others then join with the host's
+   public internet address (search for "what is my IP" on the host's computer).
+
+
+HOW CO-OP WORKS
+---------------
+- Your own town: what you build is yours. Only you can demolish it or change
+  its settings (the orders of a warehouse or granary, mothballing and so on).
+  The window of a building shows who owns it. If you try to change something
+  of another player, nothing happens and a line at the top of the screen
+  says whose it is.
+- Your own legions: a legion takes its orders from the player who built its
+  fort.
+- Roads, walls, aqueducts, gardens and plazas belong to nobody. Anybody can
+  build them anywhere and clear them.
+- While a player is away from the game, the others can look after that
+  player's town and legions. The protection is back as soon as they return.
+- You can repair another player's ruined building: you pay, they keep it.
+- Everything that is about the whole map is decided by everybody: tax rate
+  and wages, trade with other cities, festivals, Caesar's requests.
+- Money: every player has their own purse, shown at the top of the screen.
+  What you build comes out of your own purse. The taxes of a house go to the
+  player who owns that house. Everything else the city earns and pays by
+  itself (wages, trade, tribute, interest) is shared equally by the players
+  who are in the game. Somebody who joins a city for the first time gets an
+  equal share of the money of the players who are there.
+- The Co-op menu at the top of the screen shows every player's money, people
+  and buildings. There you can also give money to another player.
+- Goods are not locked to a town: carts deliver to any storage they can reach
+  by road, whoever owns it. If you want to keep your goods apart, do not join
+  the towns by road, or use the orders of your own warehouses.
+- Pause and game speed are shared: when one player pauses, the game pauses
+  for everybody.
+- Turning the map turns it for everybody.
+- You win or lose the mission together. At the end the host chooses what
+  comes next, and everybody follows.
+- There is no undo and there are no cheats in a co-op game.
+- When somebody leaves, the others play on. When the host leaves, the game
+  ends for everybody, so the host should save first (File, Save game).
+  To continue another day the host loads that saved game and the others join.
+
+
+UPDATES
+-------
+The game updates itself. When you start it and a newer version exists, the
+main menu shows "New version". Click "Update now": the game downloads the
+new version, closes, installs it and starts again. That takes about a
+minute. A small black window that says "Updating" shows for a few seconds:
+that is part of it.
+
+- Your version number is at the bottom left of the main menu ("Co-op
+  version").
+- Everybody who plays together should have the same version. If joining
+  fails with "The host runs a different version", everybody starts the game
+  once and updates.
+- "Later" skips the update for now. The question comes back the next time
+  you start the game.
+- The game needs internet for this. Without internet it simply starts.
+- If updating does not work, get the newest version by hand from
+      https://github.com/LuanBosch/caesar3-coop/releases/latest
+  (the file Caesar3-Coop.zip) and unzip it over your folder.
+
+
+IF SOMETHING GOES WRONG
+-----------------------
+"Nobody is hosting at that address"
+   Check the address, check that the host clicked "Host a game" first, and
+   that the host's Windows firewall allowed the game.
+"The host runs a different version"
+   Somebody uses an older package. Everybody must unzip the same zip file.
+The city jumps for a moment
+   The game noticed that two computers did not agree and gave everybody the
+   host's city again. Nothing is lost. If it happens often, tell Luan what
+   you were doing just before.
+
+
+LICENCE
+-------
+This is a changed version of Augustus (github.com/Keriew/augustus), an
+open-source engine for Caesar 3, licensed under the GNU Affero General Public
+License version 3 (see LICENSE.txt). The source code of this version is in
+the folder "source", and the source code of every later version is at
+https://github.com/LuanBosch/caesar3-coop
+Caesar 3 itself belongs to its publisher and is not part of this package.

@@ -1,0 +1,219 @@
+CAESAR 3 CO-OP  -  FOR A MAC
+============================
+
+Up to four players build on the same map as allies. Each of you builds a
+town of your own with your own money. The people, the food and the goals of
+the mission count for everybody together, and you defend the map together.
+
+Players on a Mac and players on Windows can play in the same game.
+
+You do NOT need Parallels, Windows or the launcher of the original game.
+
+
+WHAT YOU NEED
+-------------
+1. Your own copy of Caesar 3. This package does not contain the game itself.
+   On a Mac only the FILES of the game are used, see STEP 1.
+2. The app in this package (the file "Caesar 3 Co-op.dmg").
+   Every player must use the same version of the co-op game. Two different
+   versions refuse to play together.
+
+
+STEP 1: THE FILES OF CAESAR 3
+-----------------------------
+You need the folder of the game on your Mac: the folder that contains the
+file  c3.eng  (together with files like c3.sg2 and a folder "smk").
+
+With the Steam version that is the folder "C3" INSIDE the folder "Caesar 3".
+The folder "Caesar 3" itself only holds the launcher (SierraLauncher.exe)
+and is the wrong one.
+
+If Steam on your Mac already downloaded Caesar 3:
+   In Steam, right-click Caesar 3, choose "Manage" and then "Browse local
+   files". Finder opens the folder "Caesar 3". The folder you need is "C3"
+   inside it. Usually that is
+       Library/Application Support/Steam/steamapps/common/Caesar 3/C3
+   inside your home folder (the Library folder is hidden: in Finder open the
+   "Go" menu and hold the Option key to see it).
+   Do not start the game from Steam: its launcher is a Windows program, which
+   is why the Mac talks about Parallels. You only need the files.
+
+If Steam on your Mac refuses to download it:
+   Sign in to your Steam account on any Windows computer, install Caesar 3
+   there, and copy the whole "Caesar 3" folder to your Mac (USB stick or a
+   cloud drive). On Windows it is usually in
+       C:\Program Files (x86)\Steam\steamapps\common\Caesar 3
+   On the Mac you then pick the folder "C3" inside your copy.
+
+Tip: copy the folder to an easy place, for example into your Documents
+folder, so that it is easy to pick in STEP 3.
+
+
+STEP 2: INSTALL THE APP
+-----------------------
+1. Double-click "Caesar 3 Co-op.dmg". A window opens that shows the app
+   "augustus".
+2. Drag the app into your Applications folder.
+3. Double-click the app in Applications. The Mac refuses the first time,
+   with a message that it "cannot be opened" or that Apple "could not verify"
+   it. That is normal: the app is home-made and has no paid signature.
+   Click "Done" (do NOT move it to the Bin).
+4. Open the Apple menu, "System Settings", "Privacy & Security". Scroll down
+   to the line about "augustus" and click "Open Anyway". Confirm with your
+   password or Touch ID, and click "Open Anyway" once more if it asks.
+   You only have to do this once.
+
+   On an older macOS (before version 15) it is shorter: right-click the app,
+   choose "Open", and click "Open" in the message.
+
+   If the Mac says the app "is damaged and can't be opened": open the app
+   "Terminal", paste this line and press Enter, then start the app again.
+       xattr -dr com.apple.quarantine /Applications/augustus.app
+
+
+STEP 3: FIRST START
+-------------------
+1. The first time, the game asks where Caesar 3 is. Choose the folder from
+   STEP 1: the folder "C3", the one that contains c3.eng.
+   If it says "Wrong folder selected", click OK and pick again: you probably
+   chose "Caesar 3", and you need "C3" inside it.
+   The Steam folder is inside the hidden Library folder. To get there
+   quickly: in the window that asks for the folder, press Command+Shift+G,
+   paste the line below, press Enter, and then click "Open" or "Choose".
+       ~/Library/Application Support/Steam/steamapps/common/Caesar 3/C3
+2. If the Mac asks whether the app may use files in a folder (Documents,
+   Desktop, Downloads), click "Allow".
+3. If the Mac asks whether the app may find devices on your local network,
+   click "Allow". The game needs that to reach the other players.
+
+
+PLAYING TOGETHER
+----------------
+One player is the HOST. The city lives on the host's computer, and the host
+picks the mission or the saved game.
+
+The host:
+1. On the main menu click "Co-op game".
+2. Type your name and click "Host a game".
+   If the Mac asks whether the app may accept incoming network connections,
+   click "Allow".
+3. The screen shows the addresses of your computer. Tell the others which
+   one to use (see CONNECTING below).
+4. Go back to the main menu and start a mission or load a saved game,
+   as you always do. Everybody who has joined gets the city automatically.
+
+Everybody else:
+1. On the main menu click "Co-op game".
+2. Type your name and the host's address, then click "Join a game".
+3. Wait. As soon as the host has opened a city it appears on your screen.
+   You can also join while the host is already playing.
+
+Always use the same name. The game remembers your money by your name, so you
+get your own purse back when you play again another day.
+
+
+CONNECTING
+----------
+Same house, same Wi-Fi:
+   Use the host's address that starts with 192.168. or 10.
+
+Over the internet (the easy way, recommended):
+   Everybody installs the free program Tailscale (tailscale.com; on a Mac it
+   is also in the App Store) and signs in. The host invites the others to
+   their Tailscale network ("Share" or "Invite users" on the Tailscale
+   website). Then use the host's address that starts with 100.  It works
+   like being on the same Wi-Fi.
+
+Over the internet (without extra programs):
+   The host opens TCP port 28280 on their internet router and points it to
+   their computer ("port forwarding"). The others then join with the host's
+   public internet address (search for "what is my IP" on the host's computer).
+
+
+HOW CO-OP WORKS
+---------------
+- Your own town: what you build is yours. Only you can demolish it or change
+  its settings (the orders of a warehouse or granary, mothballing and so on).
+  The window of a building shows who owns it. If you try to change something
+  of another player, nothing happens and a line at the top of the screen
+  says whose it is.
+- Your own legions: a legion takes its orders from the player who built its
+  fort.
+- Roads, walls, aqueducts, gardens and plazas belong to nobody. Anybody can
+  build them anywhere and clear them.
+- While a player is away from the game, the others can look after that
+  player's town and legions. The protection is back as soon as they return.
+- You can repair another player's ruined building: you pay, they keep it.
+- Everything that is about the whole map is decided by everybody: tax rate
+  and wages, trade with other cities, festivals, Caesar's requests.
+- Money: every player has their own purse, shown at the top of the screen.
+  What you build comes out of your own purse. The taxes of a house go to the
+  player who owns that house. Everything else the city earns and pays by
+  itself (wages, trade, tribute, interest) is shared equally by the players
+  who are in the game. Somebody who joins a city for the first time gets an
+  equal share of the money of the players who are there.
+- The Co-op menu at the top of the screen shows every player's money, people
+  and buildings. There you can also give money to another player.
+- Goods are not locked to a town: carts deliver to any storage they can reach
+  by road, whoever owns it. If you want to keep your goods apart, do not join
+  the towns by road, or use the orders of your own warehouses.
+- Pause and game speed are shared: when one player pauses, the game pauses
+  for everybody.
+- Turning the map turns it for everybody.
+- You win or lose the mission together. At the end the host chooses what
+  comes next, and everybody follows.
+- There is no undo and there are no cheats in a co-op game.
+- When somebody leaves, the others play on. When the host leaves, the game
+  ends for everybody, so the host should save first (File, Save game).
+  To continue another day the host loads that saved game and the others join.
+
+
+UPDATES
+-------
+The game updates itself. When you start it and a newer version exists, the
+main menu shows "New version". Click "Update now": the game downloads the
+new version, closes, installs it and starts again. That takes about a
+minute.
+
+- Your version number is at the bottom left of the main menu ("Co-op
+  version").
+- Everybody who plays together should have the same version. If joining
+  fails with "The host runs a different version", everybody starts the game
+  once and updates.
+- "Later" skips the update for now. The question comes back the next time
+  you start the game.
+- The game needs internet for this. Without internet it simply starts.
+- The app has to be in the Applications folder for this. An app that is
+  started from the disk image or from the Downloads folder cannot replace
+  itself: the game then says so and offers the download page.
+- After an update the Mac may ask again whether the game may use a folder
+  or find devices on your local network. Click "Allow".
+- If updating does not work, get the newest version by hand from
+      https://github.com/LuanBosch/caesar3-coop/releases/latest
+  (the file Caesar3-Coop-Mac.zip) and install it as in STEP 2.
+
+
+IF SOMETHING GOES WRONG
+-----------------------
+"Nobody is hosting at that address"
+   Check the address, check that the host clicked "Host a game" first, and
+   that the host's firewall allowed the game.
+"The host runs a different version"
+   Somebody uses an older package. Everybody must use the same version.
+The city jumps for a moment
+   The game noticed that two computers did not agree and gave everybody the
+   host's city again. Nothing is lost. A Mac and a Windows computer playing
+   together is new, so if it happens often, tell Luan what you were doing
+   just before.
+The app does not open at all
+   See STEP 2, points 3 and 4.
+
+
+LICENCE
+-------
+This is a changed version of Augustus (github.com/Keriew/augustus), an
+open-source engine for Caesar 3, licensed under the GNU Affero General Public
+License version 3 (see LICENSE.txt). The source code of this version is in
+the folder "source", and the source code of every later version is at
+https://github.com/LuanBosch/caesar3-coop
+Caesar 3 itself belongs to its publisher and is not part of this package.

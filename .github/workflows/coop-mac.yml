@@ -1,19 +1,25 @@
 name: Co-op Mac build
 
-# Builds the Mac app of the co-op version (Intel and Apple Silicon in one app). The run keeps two files:
-# the disk image for installing by hand, and the zip that a game that updates itself downloads.
+# Builds the Mac app of the co-op version (Intel and Apple Silicon in one app) and makes two files of it:
+# the package for installing by hand, and the zip that a game that updates itself downloads.
 # Then it tests on this Mac that the app can replace itself with a newer release.
-# The recipe is the Mac job of Augustus itself, without its upload steps.
-# Started by hand only: gh workflow run coop-mac.yml --ref coop
+# When a release tag is given and everything passed, the two files are attached to that draft release, so
+# that they never have to travel through the computer of whoever publishes the release.
+# The build recipe is the Mac job of Augustus itself, without its upload steps.
+# Started by hand only: gh workflow run coop-mac.yml --ref coop -f release_tag=coop-3
 on:
   workflow_dispatch:
     inputs:
       runner:
         description: 'Mac build machine: macos-15 or macos-26 (Apple Silicon), or macos-15-intel'
         default: macos-15
+      release_tag:
+        description: 'Attach the Mac files to this draft release when all tests passed, for example coop-3. Empty: build and test only'
+        default: ''
 
 permissions:
-  contents: read
+  # Writing is only for attaching the Mac files to a draft release
+  contents: write
 
 jobs:
   mac:
@@ -79,17 +85,17 @@ jobs:
           echo "--- co-op version name and release number inside the app"
           strings -a "$BIN" | grep "coop Dec" || echo "(version name not stored as one piece of text)"
           strings -a "$BIN" | grep "coop release number" | sort -u
+          release=$(sed -n 's/^#define COOP_RELEASE \([0-9]*\)$/\1/p' src/multiplayer/release.h)
+          if ! strings -a "$BIN" | grep -q "^coop release number $release$"; then
+            echo "the app does not carry release number $release of release.h"
+            exit 1
+          fi
           echo "--- the program starts (asks a download place that does not exist, and stops)"
           perl -e 'alarm 60; exec @ARGV' "$BIN" --coop-update-check --coop-update-url http://127.0.0.1:9/ || true
           echo "--- the same as an Intel program"
           perl -e 'alarm 60; exec @ARGV' arch -x86_64 "$BIN" --coop-update-check --coop-update-url http://127.0.0.1:9/ || true
       - name: Make the two downloads
-        run: |
-          mkdir deploy
-          cp build/augustus.dmg deploy/augustus.dmg
-          # ditto keeps the links inside the app and its signature, which a plain zip would not
-          /usr/bin/ditto -c -k --keepParent build/augustus.app deploy/update-mac.zip
-          ls -la deploy
+        run: bash .ci_scripts/coop_package_mac.sh
       - name: Upload the downloads
         uses: actions/upload-artifact@v7
         with:
@@ -98,3 +104,25 @@ jobs:
           if-no-files-found: error
       - name: Test that the app can update itself on this Mac
         run: bash .ci_scripts/coop_update_test_mac.sh
+      - name: Attach the Mac files to the draft release
+        if: ${{ inputs.release_tag != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ inputs.release_tag }}
+        run: |
+          release=$(sed -n 's/^#define COOP_RELEASE \([0-9]*\)$/\1/p' src/multiplayer/release.h)
+          if [ "$TAG" != "coop-$release" ]; then
+            echo "this source is release $release: it cannot go into $TAG"
+            exit 1
+          fi
+          state=$(gh release view "$TAG" --json isDraft,targetCommitish --jq '"\(.isDraft) \(.targetCommitish)"' 2>/dev/null || echo none)
+          if [ "$state" = none ]; then
+            gh release create "$TAG" --draft --target "$GITHUB_SHA" --title "Caesar 3 Co-op, version $release" \
+              --notes "This release is still being put together."
+          elif [ "$state" != "true $GITHUB_SHA" ]; then
+            echo "release $TAG exists already and is not a draft of this commit ($state)"
+            exit 1
+          fi
+          gh release upload "$TAG" deploy/Caesar3-Coop-Mac.zip deploy/update-mac.zip --clobber
+          gh release view "$TAG" --json assets --jq '.assets[] | "\(.name) \(.size)"'
