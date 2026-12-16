@@ -3,6 +3,7 @@
 #include "city/finance.h"
 #include "core/lang.h"
 #include "core/locale.h"
+#include "city/sentiment.h"
 #include "core/string.h"
 #include "graphics/button.h"
 #include "graphics/generic_button.h"
@@ -31,15 +32,15 @@
 #define MONEY_WIDTH 86
 #define PEOPLE_X 306
 #define PEOPLE_WIDTH 64
-#define BUILDINGS_X 374
-#define BUILDINGS_WIDTH 80
+#define MOOD_X 374
+#define MOOD_WIDTH 80
 #define GIVE_X 470
 #define GIVE_BUTTON_WIDTH 40
 #define GIVE_BUTTON_HEIGHT 22
 #define GIVE_BUTTON_SPACING 44
 #define ROW_HEIGHT 30
 #define GIVE_HINT_HEIGHT 22
-#define TOWN_HINT_HEIGHT 144
+#define TOWN_HINT_HEIGHT 90
 
 #define CLOSE_BUTTON_WIDTH 160
 #define CLOSE_BUTTON_HEIGHT 24
@@ -167,7 +168,11 @@ static void draw_row(int row)
     int people, buildings;
     multiplayer_players_count_town(seat, &people, &buildings);
     draw_count(people, PEOPLE_X, y, PEOPLE_WIDTH);
-    draw_count(buildings, BUILDINGS_X, y, BUILDINGS_WIDTH);
+    // The mood of its people: red when they think of leaving
+    uint8_t mood[20];
+    string_from_int(mood, city_sentiment_of_town(seat), 0);
+    text_draw_right_aligned(mood, MOOD_X, y, MOOD_WIDTH,
+        people && city_sentiment_of_town(seat) <= 40 ? FONT_NORMAL_RED : FONT_NORMAL_BLACK, 0);
 }
 
 static void draw_give_buttons(void)
@@ -209,8 +214,8 @@ static void draw_foreground(void)
         MONEY_WIDTH, FONT_NORMAL_BLACK);
     lang_text_draw_right_aligned(CUSTOM_TRANSLATION, TR_MULTIPLAYER_PLAYERS_HEADER_PEOPLE, PEOPLE_X, header_y,
         PEOPLE_WIDTH, FONT_NORMAL_BLACK);
-    lang_text_draw_right_aligned(CUSTOM_TRANSLATION, TR_MULTIPLAYER_PLAYERS_HEADER_BUILDINGS, BUILDINGS_X, header_y,
-        BUILDINGS_WIDTH, FONT_NORMAL_BLACK);
+    lang_text_draw_right_aligned(CUSTOM_TRANSLATION, TR_MULTIPLAYER_PLAYERS_HEADER_MOOD, MOOD_X, header_y,
+        MOOD_WIDTH, FONT_NORMAL_BLACK);
     if (data.can_give_to_somebody) {
         lang_text_draw_centered(CUSTOM_TRANSLATION, TR_MULTIPLAYER_PLAYERS_HEADER_GIVE, GIVE_X, header_y,
             TEXT_X + TEXT_WIDTH - GIVE_X, FONT_NORMAL_BLACK);

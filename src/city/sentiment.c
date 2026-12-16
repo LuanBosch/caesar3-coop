@@ -4,8 +4,10 @@
 #include "city/constants.h"
 #include "city/data_private.h"
 #include "city/figures.h"
+#include "city/finance.h"
 #include "city/games.h"
 #include "city/gods.h"
+#include "city/labor.h"
 #include "city/message.h"
 #include "city/population.h"
 #include "core/calc.h"
@@ -15,9 +17,12 @@
 #include "game/settings.h"
 #include "game/time.h"
 #include "game/tutorial.h"
+#include "multiplayer/feed.h"
+#include "multiplayer/players.h"
 
 #include <math.h>
 #include <stdlib.h>
+#include <string.h>
 
 #define MAX_SENTIMENT_FROM_EXTRA_ENTERTAINMENT 24
 #define MAX_SENTIMENT_FROM_EXTRA_FOOD 24
@@ -70,14 +75,73 @@ const int advanced_sentiment_drop_modifier[5] = {
 // reduces or increases modifier for every denarii set above or below Rome pays.
 #define WAGE_SENTIMENT_CHANGE_INTERVAL 8
 
+// Co-op: every town has a mood of its own, made by its own taxes, wages, jobs and houses.
+// The mood is kept as the value plus one: 0 means not known yet, which reads as the mood of the city.
+static struct {
+    uint8_t value;
+    uint8_t low_mood_cause;
+} town_mood[MULTIPLAYER_SEATS];
+
+static int is_town(int town)
+{
+    return town >= 0 && town < MULTIPLAYER_SEATS;
+}
+
+static int mood_of_town(int town)
+{
+    return town_mood[town].value ? town_mood[town].value - 1 : city_data.sentiment.value;
+}
+
+// The town whose figures count for a house: its owner in a co-op game, the whole city (-1) otherwise
+static int town_of_house(const building *b)
+{
+    return multiplayer_players_enabled() ? multiplayer_players_owner_of((building *) b) : -1;
+}
+
 int city_sentiment(void)
 {
-    return city_data.sentiment.value;
+    // A screen shows the mood of the player's own town
+    int town = multiplayer_players_town_on_screen();
+    return town < 0 ? city_data.sentiment.value : mood_of_town(town);
+}
+
+int city_sentiment_of_town(int town)
+{
+    return is_town(town) && multiplayer_players_enabled() ? mood_of_town(town) : city_data.sentiment.value;
 }
 
 int city_sentiment_low_mood_cause(void)
 {
-    return city_data.sentiment.low_mood_cause;
+    int town = multiplayer_players_town_on_screen();
+    return town < 0 ? city_data.sentiment.low_mood_cause : city_sentiment_low_mood_cause_of_town(town);
+}
+
+int city_sentiment_low_mood_cause_of_town(int town)
+{
+    return is_town(town) && multiplayer_players_enabled() && town_mood[town].value ?
+        town_mood[town].low_mood_cause : city_data.sentiment.low_mood_cause;
+}
+
+void city_sentiment_forget_town_moods(void)
+{
+    memset(town_mood, 0, sizeof(town_mood));
+}
+
+void city_sentiment_save_town_moods(buffer *buf)
+{
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        buffer_write_u8(buf, town_mood[town].value);
+        buffer_write_u8(buf, town_mood[town].low_mood_cause);
+    }
+}
+
+void city_sentiment_load_town_moods(buffer *buf)
+{
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        int value = buffer_read_u8(buf);
+        town_mood[town].value = (uint8_t) (value <= 101 ? value : 0);
+        town_mood[town].low_mood_cause = buffer_read_u8(buf);
+    }
 }
 
 void city_sentiment_change_happiness(int amount)
@@ -118,10 +182,16 @@ void city_sentiment_set_max_happiness(int max)
 
 void city_sentiment_set_min_happiness(int min)
 {
+    city_sentiment_set_min_happiness_in_town(min, -1);
+}
+
+void city_sentiment_set_min_happiness_in_town(int min, int town)
+{
     min = calc_bound(min, 0, 100);
     for (building_type type = BUILDING_HOUSE_SMALL_TENT; type <= BUILDING_HOUSE_LUXURY_PALACE; type++) {
         for (building *b = building_first_of_type(type); b; b = b->next_of_type) {
-            if (b->state == BUILDING_STATE_IN_USE && b->house_size) {
+            if (b->state == BUILDING_STATE_IN_USE && b->house_size &&
+                (town < 0 || multiplayer_players_owner_of(b) == town)) {
                 if (b->sentiment.house_happiness < min) {
                     b->sentiment.house_happiness = min;
                 }
@@ -132,15 +202,26 @@ void city_sentiment_set_min_happiness(int min)
 
 int city_sentiment_get_population_below_happiness(int happiness)
 {
+    return city_sentiment_get_population_below_happiness_in_town(happiness, -1, 0);
+}
+
+int city_sentiment_get_population_below_happiness_in_town(int happiness, int town, int *town_population)
+{
     int population = 0;
+    int all = 0;
     for (building_type type = BUILDING_HOUSE_SMALL_TENT; type <= BUILDING_HOUSE_LUXURY_PALACE; type++) {
         for (building *b = building_first_of_type(type); b; b = b->next_of_type) {
-            if (b->state == BUILDING_STATE_IN_USE && b->house_size) {
+            if (b->state == BUILDING_STATE_IN_USE && b->house_size &&
+                (town < 0 || multiplayer_players_owner_of(b) == town)) {
+                all += b->house_population;
                 if (b->sentiment.house_happiness < happiness) {
                     population += b->house_population;
                 }
             }
         }
+    }
+    if (town_population) {
+        *town_population = all;
     }
     return population;
 }
@@ -212,14 +293,14 @@ static int get_games_bonus(void)
     return bonus;
 }
 
-static int get_wage_sentiment_modifier(void)
+static int get_wage_sentiment_modifier(int wages)
 {
-    if (city_data.labor.wages == city_data.labor.wages_rome) {
+    if (wages == city_data.labor.wages_rome) {
         return 0;
     }
     const int wage_interval = WAGE_SENTIMENT_CHANGE_INTERVAL;
     int use_advanced_sentiment_contribution = config_get(CONFIG_GP_CH_ADVANCED_TAX_WAGE_SENTIMENT_CONTRIBUTION);
-    int wage_differential = city_data.labor.wages - city_data.labor.wages_rome;
+    int wage_differential = wages - city_data.labor.wages_rome;
     if (use_advanced_sentiment_contribution && wage_differential > wage_interval) {
         // Extra sentiment bonus modifier applies when player sets higher wages than Rome. Wage range is 
         // divided by 8dn intervals. For every next wage interval the modifier is decreased by 1/2. 
@@ -264,11 +345,11 @@ static int get_wage_sentiment_modifier(void)
     return wage_differential;
 }
 
-static int get_unemployment_sentiment_modifier(void)
+static int get_unemployment_sentiment_modifier(int unemployment_percentage)
 {
     int unhappiness_treshhold = UNEMPLOYMENT_THRESHHOLD + city_god_venus_bonus_employment();
-    if (city_data.labor.unemployment_percentage > unhappiness_treshhold) {
-        return (city_data.labor.unemployment_percentage - unhappiness_treshhold);
+    if (unemployment_percentage > unhappiness_treshhold) {
+        return (unemployment_percentage - unhappiness_treshhold);
     }
     return 0;
 }
@@ -308,7 +389,7 @@ static int get_sentiment_modifier_for_tax_rate(int tax)
 
 // Average housing Level
 // Determines the level under which houses will suffer squalor (inequality) sentiment penalty
-static int get_average_housing_level(void)
+static int get_average_housing_level(int town)
 {
     int avg = 0;
     int population = 0;
@@ -326,6 +407,9 @@ static int get_average_housing_level(void)
         for (building *b = building_first_of_type(type); b; b = b->next_of_type) {
             if (b->state != BUILDING_STATE_IN_USE || !b->house_size) {
                 continue;
+            }
+            if (town >= 0 && multiplayer_players_owner_of(b) != town) {
+                continue; // co-op: a town is compared with its own houses
             }
             avg += b->subtype.house_level * b->house_population * multiplier;
             population += b->house_population * multiplier;
@@ -384,17 +468,51 @@ typedef struct {
     int average_housing_level;
 } house_sentiment_context;
 
-static inline house_sentiment_context get_house_sentiment_context(void)
+// What makes the mood of the houses of a town. Town -1 is the city as a whole: the only one in a game for
+// one. In a co-op game every town has its own tax rate, wages, unemployment and houses to compare with.
+static inline house_sentiment_context get_house_sentiment_context(int town)
 {
+    int tax_percentage = city_data.finance.tax_percentage;
+    int wages = city_data.labor.wages;
+    int unemployment_percentage = city_data.labor.unemployment_percentage;
+    if (town >= 0) {
+        tax_percentage = city_finance_tax_percentage_of_town(town);
+        wages = city_labor_wages_of_town(town);
+        unemployment_percentage = city_labor_unemployment_percentage_of_town(town);
+    }
     house_sentiment_context context = {
         .default_sentiment = difficulty_sentiment(),
-        .sentiment_contribution_taxes = get_sentiment_modifier_for_tax_rate(city_data.finance.tax_percentage),
+        .sentiment_contribution_taxes = get_sentiment_modifier_for_tax_rate(tax_percentage),
         .sentiment_contribution_no_tax = get_sentiment_modifier_for_tax_rate(0) / 2,
-        .sentiment_contribution_wages = get_wage_sentiment_modifier(),
-        .sentiment_contribution_unemployment = get_unemployment_sentiment_modifier(),
-        .average_housing_level = get_average_housing_level(),
+        .sentiment_contribution_wages = get_wage_sentiment_modifier(wages),
+        .sentiment_contribution_unemployment = get_unemployment_sentiment_modifier(unemployment_percentage),
+        .average_housing_level = get_average_housing_level(town),
     };
     return context;
+}
+
+// What the people of a city or town complain about most
+static int worst_low_mood_cause(const house_sentiment_context *context, int average_squalor_penalty)
+{
+    int worst_sentiment = 0;
+    int cause = LOW_MOOD_CAUSE_NONE;
+
+    if (-context->sentiment_contribution_unemployment < worst_sentiment) {
+        worst_sentiment = -context->sentiment_contribution_unemployment;
+        cause = LOW_MOOD_CAUSE_NO_JOBS;
+    }
+    if (context->sentiment_contribution_taxes < worst_sentiment) {
+        worst_sentiment = context->sentiment_contribution_taxes;
+        cause = LOW_MOOD_CAUSE_HIGH_TAXES;
+    }
+    if (context->sentiment_contribution_wages < worst_sentiment) {
+        worst_sentiment = context->sentiment_contribution_wages;
+        cause = LOW_MOOD_CAUSE_LOW_WAGES;
+    }
+    if (average_squalor_penalty < worst_sentiment) {
+        cause = LOW_MOOD_CAUSE_SQUALOR;
+    }
+    return cause;
 }
 
 typedef struct {
@@ -518,7 +636,7 @@ int city_sentiment_house_happiness_delta(const building *b)
         return 0;
     }
 
-    house_sentiment_context context = get_house_sentiment_context();
+    house_sentiment_context context = get_house_sentiment_context(town_of_house(b));
     house_sentiment_bonus bonus = get_house_sentiment_bonus(b);
     int target = calculate_house_target_sentiment(b, &context, &bonus, NULL);
     if (target == b->sentiment.house_happiness) {
@@ -568,9 +686,23 @@ void city_sentiment_update(int sentiment_cooldown_delta)
 {
     city_population_check_consistency();
 
-    house_sentiment_context context = get_house_sentiment_context();
+    house_sentiment_context city_context = get_house_sentiment_context(-1);
     int houses_calculated = 0;
     int average_squalor_penalty = 0;
+
+    // Co-op: the houses of every town follow the figures of their own town
+    int coop = multiplayer_players_enabled();
+    house_sentiment_context town_contexts[MULTIPLAYER_SEATS];
+    struct {
+        int sentiment;
+        int people;
+        int houses;
+        int squalor_penalty;
+    } of_town[MULTIPLAYER_SEATS];
+    memset(of_town, 0, sizeof(of_town));
+    for (int town = 0; coop && town < MULTIPLAYER_SEATS; town++) {
+        town_contexts[town] = get_house_sentiment_context(town);
+    }
 
     int total_sentiment = 0;
     int total_pop = 0;
@@ -584,8 +716,11 @@ void city_sentiment_update(int sentiment_cooldown_delta)
             if (b->state != BUILDING_STATE_IN_USE || !b->house_size) {
                 continue;
             }
+            int town = coop ? multiplayer_players_owner_of(b) : 0;
+            const house_sentiment_context context = coop ? town_contexts[town] : city_context;
             if (!b->house_population) {
-                b->sentiment.house_happiness = calc_bound(city_data.sentiment.value + 10, 0, 100);
+                int mood = coop ? mood_of_town(town) : city_data.sentiment.value;
+                b->sentiment.house_happiness = calc_bound(mood + 10, 0, 100);
                 continue;
             }
 
@@ -595,6 +730,7 @@ void city_sentiment_update(int sentiment_cooldown_delta)
             int sentiment = calculate_house_target_sentiment(b, &context, &bonus, &house_level_sentiment);
             if (house_level_sentiment < 0) {
                 average_squalor_penalty += house_level_sentiment;
+                of_town[town].squalor_penalty += house_level_sentiment;
             }
 
             // Change sentiment gradually to the new value
@@ -611,6 +747,9 @@ void city_sentiment_update(int sentiment_cooldown_delta)
             total_pop += b->house_population;
             total_houses++;
             total_sentiment += b->sentiment.house_happiness * b->house_population;
+            of_town[town].people += b->house_population;
+            of_town[town].houses++;
+            of_town[town].sentiment += b->sentiment.house_happiness * b->house_population;
 
             int worst_sentiment = 0;
             b->house_sentiment_message = LOW_MOOD_CAUSE_NONE;
@@ -664,26 +803,24 @@ void city_sentiment_update(int sentiment_cooldown_delta)
         city_data.sentiment.value = calc_bound(total_sentiment / total_pop, 0, 100);
         average_squalor_penalty = average_squalor_penalty / total_houses;
     } else {
-        city_data.sentiment.value = context.default_sentiment;
+        city_data.sentiment.value = city_context.default_sentiment;
     }
 
-    int worst_sentiment = 0;
-    city_data.sentiment.low_mood_cause = LOW_MOOD_CAUSE_NONE;
+    city_data.sentiment.low_mood_cause = worst_low_mood_cause(&city_context, average_squalor_penalty);
 
-    if (-context.sentiment_contribution_unemployment < worst_sentiment) {
-        worst_sentiment = -context.sentiment_contribution_unemployment;
-        city_data.sentiment.low_mood_cause = LOW_MOOD_CAUSE_NO_JOBS;
-    }
-    if (context.sentiment_contribution_taxes < worst_sentiment) {
-        worst_sentiment = context.sentiment_contribution_taxes;
-        city_data.sentiment.low_mood_cause = LOW_MOOD_CAUSE_HIGH_TAXES;
-    }
-    if (context.sentiment_contribution_wages < worst_sentiment) {
-        worst_sentiment = context.sentiment_contribution_wages;
-        city_data.sentiment.low_mood_cause = LOW_MOOD_CAUSE_LOW_WAGES;
-    }
-    if (average_squalor_penalty < worst_sentiment) {
-        city_data.sentiment.low_mood_cause = LOW_MOOD_CAUSE_SQUALOR;
+    for (int town = 0; coop && town < MULTIPLAYER_SEATS; town++) {
+        int mood = city_context.default_sentiment;
+        int cause = LOW_MOOD_CAUSE_NONE;
+        if (of_town[town].people) {
+            mood = calc_bound(of_town[town].sentiment / of_town[town].people, 0, 100);
+            cause = worst_low_mood_cause(&town_contexts[town], of_town[town].squalor_penalty / of_town[town].houses);
+            // The other players hear when the people of a town turn angry
+            if (mood < 35 && mood_of_town(town) >= 35) {
+                multiplayer_feed_note_mood(town);
+            }
+        }
+        town_mood[town].value = (uint8_t) (mood + 1);
+        town_mood[town].low_mood_cause = (uint8_t) cause;
     }
 
     if (city_data.sentiment.message_delay) {

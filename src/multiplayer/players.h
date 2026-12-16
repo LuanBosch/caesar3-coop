@@ -178,10 +178,15 @@ void multiplayer_players_earmark_for_owner(building *b, int amount);
 void multiplayer_players_earmark_by_people(int amount);
 
 /**
- * Splits the wages of a month over the players by the number of workers in their buildings
- * @param wages What the city pays this month
+ * The people a player sees as theirs: those of their own town in a co-op game, the whole city otherwise
  */
-void multiplayer_players_earmark_wages(int wages);
+int multiplayer_players_local_people(void);
+
+/**
+ * Counts the workers in the buildings of every player
+ * @param workers Receives the number of workers per player
+ */
+void multiplayer_players_count_workers(int workers[MULTIPLAYER_SEATS]);
 
 /**
  * Interest on debt, for every player on their own debt

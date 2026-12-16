@@ -59,6 +59,12 @@ void multiplayer_feed_note_built(int player, int building_type, int count);
  */
 void multiplayer_feed_note_enemies(int grid_offset);
 
+/**
+ * Notes that the people of a player's town have turned angry
+ * @param town The player whose town it is
+ */
+void multiplayer_feed_note_mood(int town);
+
 int multiplayer_feed_num_lines(void);
 
 /**

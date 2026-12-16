@@ -249,7 +249,7 @@ static int get_column_height_levy(const building *b)
 static int get_column_height_tax_income(const building *b)
 {
     if (b->house_size) {
-        int pct = calc_adjust_with_percentage(b->tax_income_or_storage / 2, city_finance_tax_percentage());
+        int pct = calc_adjust_with_percentage(b->tax_income_or_storage / 2, city_finance_tax_percentage_for_house((building *) b));
         if (pct > 0) {
             return pct / 25;
         }
@@ -385,7 +385,7 @@ static int get_tooltip_tax_income(tooltip_context *c, int grid_offset)
     if (b->house_population <= 0) {
         return 0;
     }
-    int denarii = calc_adjust_with_percentage(b->tax_income_or_storage / 2, city_finance_tax_percentage());
+    int denarii = calc_adjust_with_percentage(b->tax_income_or_storage / 2, city_finance_tax_percentage_for_house((building *) b));
     if (denarii > 0) {
         c->has_numeric_prefix = 1;
         c->numeric_prefix = denarii;

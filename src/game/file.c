@@ -65,6 +65,7 @@
 #include "map/routing_terrain.h"
 #include "building/figure.h"
 #include "city/labor.h"
+#include "city/migration.h"
 #include "map/point.h"
 #include "map/routing.h"
 #include "map/soldier_strength.h"
@@ -317,6 +318,7 @@ static void reset_unsaved_state(void)
     building_figure_reset_unsaved_state();
     building_maintenance_reset_unsaved_state();
     city_labor_reset_unsaved_state();
+    city_migration_reset_unsaved_state();
     city_emperor_reset_unsaved_state();
     city_victory_reset_unsaved_state();
     figure_migrant_reset_unsaved_state();

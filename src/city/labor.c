@@ -212,15 +212,90 @@ int city_labor_workers_unemployed(void)
     return town < 0 ? city_data.labor.workers_unemployed : towns[town].workers_unemployed;
 }
 
+// Co-op: every town pays the wages it chooses. Kept as the wages plus one: 0 means that the town has never
+// set them and follows the wages of the city.
+static uint8_t town_wages[MULTIPLAYER_SEATS];
+
+static int wages_of_town(int town)
+{
+    return town_wages[town] ? town_wages[town] - 1 : city_data.labor.wages;
+}
+
 int city_labor_wages(void)
 {
-    return city_data.labor.wages;
+    // A screen shows the wages of the player's own town
+    int town = town_for_caller();
+    return town < 0 ? city_data.labor.wages : wages_of_town(town);
+}
+
+int city_labor_wages_of_town(int town)
+{
+    return town >= 0 && town < MULTIPLAYER_SEATS && multiplayer_players_enabled() ?
+        wages_of_town(town) : city_data.labor.wages;
+}
+
+int city_labor_unemployment_percentage_of_town(int town)
+{
+    return town >= 0 && town < MULTIPLAYER_SEATS && multiplayer_players_enabled() ?
+        towns[town].unemployment_percentage : city_data.labor.unemployment_percentage;
 }
 
 void city_labor_change_wages(int amount)
 {
     city_data.labor.wages += amount;
     city_data.labor.wages = calc_bound(city_data.labor.wages, 0, 100);
+    // An order for the whole city holds for every town
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        if (town_wages[town]) {
+            town_wages[town] = (uint8_t) (city_data.labor.wages + 1);
+        }
+    }
+}
+
+void city_labor_set_town_wages(int town, int wages)
+{
+    if (town < 0 || town >= MULTIPLAYER_SEATS) {
+        return;
+    }
+    // From the first wages that a town sets, every town keeps its own
+    for (int i = 0; i < MULTIPLAYER_SEATS; i++) {
+        if (!town_wages[i]) {
+            town_wages[i] = (uint8_t) (city_data.labor.wages + 1);
+        }
+    }
+    town_wages[town] = (uint8_t) (calc_bound(wages, 0, 100) + 1);
+    // The wages of the city as a whole, which it keeps when it is played alone again: the average of its towns
+    int sum = 0;
+    int in_use = 0;
+    for (int i = 0; i < MULTIPLAYER_SEATS; i++) {
+        if (multiplayer_players_get(i)->in_use) {
+            sum += wages_of_town(i);
+            in_use++;
+        }
+    }
+    if (in_use) {
+        city_data.labor.wages = sum / in_use;
+    }
+}
+
+void city_labor_forget_town_wages(void)
+{
+    memset(town_wages, 0, sizeof(town_wages));
+}
+
+void city_labor_save_town_wages(buffer *buf)
+{
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        buffer_write_u8(buf, town_wages[town]);
+    }
+}
+
+void city_labor_load_town_wages(buffer *buf)
+{
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        int wages = buffer_read_u8(buf);
+        town_wages[town] = (uint8_t) (wages <= 101 ? wages : 0);
+    }
 }
 
 int city_labor_wages_rome(void)
@@ -506,15 +581,6 @@ void city_labor_get_town_figures(int town, int *available, int *employed, int *m
 void city_labor_forget_town_priorities(void)
 {
     priorities_loaded = 0;
-}
-
-int city_labor_share_of_own_town(int amount)
-{
-    int town = town_for_caller();
-    if (town < 0 || city_data.labor.workers_employed <= 0) {
-        return amount;
-    }
-    return (int) ((int64_t) amount * towns[town].workers_employed / city_data.labor.workers_employed);
 }
 
 static void allocate_workers_to_water(void)

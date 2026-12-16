@@ -9,6 +9,7 @@
 #include "city/population.h"
 #include "core/calc.h"
 #include "figuretype/migrant.h"
+#include "multiplayer/players.h"
 
 int house_population_add_to_city(int num_people)
 {
@@ -94,6 +95,30 @@ void house_population_update_room(void)
     }
 }
 
+// Co-op: the town whose houses take in or send away migrants, -1 for every house
+static int migration_town = -1;
+
+static int is_outside_migration_town(building *b)
+{
+    return migration_town >= 0 && multiplayer_players_owner_of(b) != migration_town;
+}
+
+int house_population_create_immigrants_in_town(int num_people, int town)
+{
+    migration_town = town;
+    int immigrated = house_population_create_immigrants(num_people);
+    migration_town = -1;
+    return immigrated;
+}
+
+int house_population_create_emigrants_in_town(int num_people, int town)
+{
+    migration_town = town;
+    int emigrated = house_population_create_emigrants(num_people);
+    migration_town = -1;
+    return emigrated;
+}
+
 int house_population_create_immigrants(int num_people)
 {
     int to_immigrate = num_people;
@@ -108,7 +133,8 @@ int house_population_create_immigrants(int num_people)
     // houses with plenty of room
     for (building_type type = BUILDING_HOUSE_SMALL_TENT; type <= BUILDING_HOUSE_LUXURY_PALACE && to_immigrate > 0; type++) {
         for (building *b = building_first_of_type(type); b && to_immigrate > 0; b = b->next_of_type) {
-            if (b->state != BUILDING_STATE_IN_USE || !b->house_size || b->has_plague) {
+            if (b->state != BUILDING_STATE_IN_USE || !b->house_size || b->has_plague ||
+                is_outside_migration_town(b)) {
                 continue;
             }
             if (b->distance_from_entry > 0 && b->house_population_room >= 8 && !b->immigrant_figure_id) {
@@ -125,7 +151,8 @@ int house_population_create_immigrants(int num_people)
     // houses with less room
     for (building_type type = BUILDING_HOUSE_SMALL_TENT; type <= BUILDING_HOUSE_LUXURY_PALACE && to_immigrate > 0; type++) {
         for (building *b = building_first_of_type(type); b && to_immigrate > 0; b = b->next_of_type) {
-            if (b->state != BUILDING_STATE_IN_USE || !b->house_size || b->has_plague) {
+            if (b->state != BUILDING_STATE_IN_USE || !b->house_size || b->has_plague ||
+                is_outside_migration_town(b)) {
                 continue;
             }
             if (b->distance_from_entry > 0 && b->house_population_room > 0 && !b->immigrant_figure_id) {
@@ -149,7 +176,8 @@ int house_population_create_emigrants(int num_people)
         building *next_of_type = 0;  // figure_create_emigrant can change the building type to vacant lot
         for (building *b = building_first_of_type(type); b && to_emigrate > 0; b = next_of_type) {
             next_of_type = b->next_of_type;
-            if (b->state != BUILDING_STATE_IN_USE || !b->house_size || b->house_population <= 0) {
+            if (b->state != BUILDING_STATE_IN_USE || !b->house_size || b->house_population <= 0 ||
+                is_outside_migration_town(b)) {
                 continue;
             }
             int current_people;

@@ -1,8 +1,8 @@
 CAESAR 3 CO-OP  -  FOR A MAC
 ============================
 
-Up to four players build on the same map as allies. Each of you builds a
-town of your own with your own money. The people, the food and the goals of
+Up to four players build on the same map as allies. Each of you runs a town
+of your own, with your own money, people, workers and goods. The goals of
 the mission count for everybody together, and you defend the map together.
 
 Players on a Mac and players on Windows can play in the same game.
@@ -142,6 +142,12 @@ HOW CO-OP WORKS
   its walkers pass houses of yours, so build your own housing near your
   own industry. The labour advisor shows your own town, and you set your
   own priorities there.
+- Your own taxes, wages and mood: you set the tax rate (finance advisor)
+  and the wages (labour advisor) of your own town. The mood of your people
+  follows from your own taxes, wages, jobs and houses, and it decides
+  whether newcomers come to your town or people leave it. A town that is
+  run badly loses its people; the towns next to it do not. The top of the
+  screen shows the people of your own town.
 - Your own goods: what your farms and workshops make goes to your own
   granaries and warehouses, your markets feed your own houses from your
   own stock, and your docks load and unload for your own warehouses. Goods
@@ -165,8 +171,8 @@ HOW CO-OP WORKS
 - While a player is away from the game, the others can look after that
   player's town and legions. The protection is back as soon as they return.
 - You can repair another player's ruined building: you pay, they keep it.
-- Everything that is about the whole map is decided by everybody: tax rate
-  and wages, trade with other cities, festivals, Caesar's requests.
+- Everything that is about the whole map is decided by everybody: trade
+  with other cities, festivals, Caesar's requests.
 - Money: every player has their own purse, shown at the top of the screen.
   What you build comes out of your own purse, and your town earns and pays
   for itself: the taxes of your houses, the wages of the workers in your
@@ -176,7 +182,8 @@ HOW CO-OP WORKS
   their own debt. Somebody who joins a city for the first time gets an
   equal share of the money of the players who are there.
 - The Co-op menu at the top of the screen shows every player's money, people
-  and buildings. There you can also give money to another player.
+  and the mood of their town. There you can also give money to another
+  player.
 - Pause and game speed are shared: when one player pauses, the game pauses
   for everybody.
 - Turning the map turns it for everybody.

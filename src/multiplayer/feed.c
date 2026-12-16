@@ -134,6 +134,11 @@ void multiplayer_feed_note_enemies(int grid_offset)
     multiplayer_feed_add(MULTIPLAYER_FEED_ALARM, -1, grid_offset, translation_for(TR_MULTIPLAYER_FEED_ENEMIES));
 }
 
+void multiplayer_feed_note_mood(int town)
+{
+    multiplayer_feed_add(MULTIPLAYER_FEED_NOTICE, town, 0, translation_for(TR_MULTIPLAYER_FEED_ANGRY_TOWN));
+}
+
 int multiplayer_feed_num_lines(void)
 {
     return data.count;

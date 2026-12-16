@@ -259,17 +259,23 @@ void figure_generate_criminals(void)
         if (scenario_is_tutorial_1() || scenario_is_tutorial_2()) {
             return;
         }
-        int sentiment = city_sentiment();
+        // Co-op: what happens depends on the town of this house, not on the other towns of the map
+        int town = multiplayer_players_enabled() ? multiplayer_players_owner_of(min_building) : -1;
+        int sentiment = town < 0 ? city_sentiment() : city_sentiment_of_town(town);
         if (random_byte() >= sentiment + 20) {
             min_building->sentiment.house_happiness += 5;
             if (min_happiness <= 15) {
+                int population = city_population();
                 int unhappy_population = city_sentiment_get_population_below_happiness(25);
-                if (calc_percentage(unhappy_population, city_population()) >= 5) {
+                if (town >= 0) {
+                    unhappy_population = city_sentiment_get_population_below_happiness_in_town(25, town, &population);
+                }
+                if (calc_percentage(unhappy_population, population) >= 5) {
                     int amount = calc_bound(unhappy_population / 100, 1, 20);
                     generate_rioter(min_building, amount);
                     generate_looter(min_building, amount);
                     generate_robber(min_building, amount);
-                    city_sentiment_set_min_happiness(30);
+                    city_sentiment_set_min_happiness_in_town(30, town);
                 } else {
                     generate_looter(min_building, 3);
                     generate_robber(min_building, 3);

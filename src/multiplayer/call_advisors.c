@@ -152,10 +152,18 @@ static void set_trade_policy(int type, int policy)
 static void set_tax_rate(int percentage)
 {
     percentage = calc_bound(percentage, 0, 25);
-    if (percentage == city_finance_tax_percentage()) {
+    if (multiplayer_players_enabled()) {
+        // Co-op: a player sets the tax rate of their own town
+        int town = multiplayer_call_player();
+        if (percentage == city_finance_tax_percentage_of_town(town)) {
+            return;
+        }
+        city_finance_set_town_tax_percentage(town, percentage);
+    } else if (percentage == city_finance_tax_percentage()) {
         return;
+    } else {
+        city_finance_set_tax_percentage(percentage);
     }
-    city_finance_set_tax_percentage(percentage);
     city_finance_estimate_taxes();
     city_finance_calculate_totals();
 }
@@ -163,10 +171,18 @@ static void set_tax_rate(int percentage)
 static void set_wages(int wages)
 {
     wages = calc_bound(wages, 0, 100);
-    if (wages == city_labor_wages()) {
+    if (multiplayer_players_enabled()) {
+        // Co-op: a player sets the wages of their own town
+        int town = multiplayer_call_player();
+        if (wages == city_labor_wages_of_town(town)) {
+            return;
+        }
+        city_labor_set_town_wages(town, wages);
+    } else if (wages == city_labor_wages()) {
         return;
+    } else {
+        city_labor_change_wages(wages - city_labor_wages());
     }
-    city_labor_change_wages(wages - city_labor_wages());
     city_finance_estimate_wages();
     city_finance_calculate_totals();
 }

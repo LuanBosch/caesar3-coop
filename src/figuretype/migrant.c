@@ -15,16 +15,19 @@
 #include "figure/route.h"
 #include "game/undo.h"
 #include "map/road_access.h"
+#include "multiplayer/players.h"
 
+#include <string.h>
+
+// One per town of a co-op game, the last one for the whole city
 static struct {
     int available;
     time_millis last_check;
-} houses_with_room;
+} houses_with_room_of[MULTIPLAYER_SEATS + 1];
 
 void figure_migrant_reset_unsaved_state(void)
 {
-    houses_with_room.available = 0;
-    houses_with_room.last_check = 0;
+    memset(houses_with_room_of, 0, sizeof(houses_with_room_of));
 }
 
 void figure_create_immigrant(building *house, int num_people)
@@ -74,8 +77,17 @@ static void update_direction_and_image(figure *f)
     }
 }
 
-static int closest_house_with_room(int x, int y)
+// Co-op: people who lost their house look for another one in their own town
+static int town_of_homeless(const figure *f)
 {
+    return multiplayer_players_enabled() && f->building_id > 0 ?
+        multiplayer_players_owner_of(building_get(f->building_id)) : -1;
+}
+
+// town: the only town to look in, -1 for any house
+static int closest_house_with_room(int x, int y, int town)
+{
+    #define houses_with_room houses_with_room_of[town < 0 ? MULTIPLAYER_SEATS : town]
     if (houses_with_room.last_check == game_time_tick_id() && !houses_with_room.available) {
         return 0;
     }
@@ -85,7 +97,8 @@ static int closest_house_with_room(int x, int y)
     for (building_type type = BUILDING_HOUSE_SMALL_TENT; type <= BUILDING_HOUSE_LUXURY_PALACE; type++) {
         for (building *b = building_first_of_type(type); b; b = b->next_of_type) {
             if (b->state == BUILDING_STATE_IN_USE && b->house_size && !b->has_plague &&
-                b->distance_from_entry > 0 && b->house_population_room > 0) {
+                b->distance_from_entry > 0 && b->house_population_room > 0 &&
+                (town < 0 || multiplayer_players_owner_of(b) == town)) {
                 if (!b->immigrant_figure_id) {
                     int dist = calc_maximum_distance(x, y, b->x, b->y);
                     available_houses++;
@@ -101,6 +114,7 @@ static int closest_house_with_room(int x, int y)
     houses_with_room.last_check = game_time_tick_id();
     houses_with_room.available = available_houses;
     return min_building_id;
+    #undef houses_with_room
 }
 
 static int house_is_valid(const building *b, unsigned int figure_id)
@@ -264,7 +278,7 @@ void figure_homeless_action(figure *f)
             f->image_offset = 0;
             f->wait_ticks++;
             if (f->wait_ticks > 51) {
-                int building_id = closest_house_with_room(f->x, f->y);
+                int building_id = closest_house_with_room(f->x, f->y, town_of_homeless(f));
                 if (building_id) {
                     building *b = building_get(building_id);
                     int x_road, y_road;
@@ -347,7 +361,7 @@ void figure_homeless_action(figure *f)
             f->wait_ticks++;
             if (f->wait_ticks > FIGURE_REROUTE_DESTINATION_TICKS) {
                 f->wait_ticks = 0;
-                int building_id = closest_house_with_room(f->x, f->y);
+                int building_id = closest_house_with_room(f->x, f->y, town_of_homeless(f));
                 if (building_id > 0) {
                     building *b = building_get(building_id);
                     int x_road, y_road;

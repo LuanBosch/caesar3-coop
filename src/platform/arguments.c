@@ -199,6 +199,9 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
         } else if (strcmp(argv[i], "--mp-test-split-city") == 0 && i + 1 < argc) {
             output_args->multiplayer.test_split_city_after_seconds = strtol(argv[i + 1], 0, 10);
             i++;
+        } else if (strcmp(argv[i], "--mp-test-rates") == 0 && i + 1 < argc) {
+            output_args->multiplayer.test_rates_after_seconds = strtol(argv[i + 1], 0, 10);
+            i++;
         } else if (strcmp(argv[i], "--mp-test-talk") == 0) {
             output_args->multiplayer.test_talk = 1;
         } else if (strcmp(argv[i], "--mp-test-win-at") == 0 && i + 1 < argc) {

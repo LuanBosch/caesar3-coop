@@ -25,8 +25,33 @@
 #include "map/data.h"
 #include "map/terrain.h"
 
+#include <string.h>
+
 #define MAX_HOUSE_LEVELS 20
 #define ARRAY_SIZE(x) (sizeof(x) / sizeof((x)[0]))
+
+// What the workers cost in a month. Co-op: every town pays the wages it has set to the workers of its own
+// buildings; by_town, if given, receives the bill of every town.
+static int monthly_wages_now(int *by_town)
+{
+    if (by_town) {
+        memset(by_town, 0, sizeof(int) * MULTIPLAYER_SEATS);
+    }
+    if (!multiplayer_players_enabled()) {
+        return city_data.labor.wages * city_data.labor.workers_employed / 10 / 12;
+    }
+    int workers[MULTIPLAYER_SEATS];
+    multiplayer_players_count_workers(workers);
+    int all = 0;
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        int wages = city_labor_wages_of_town(town) * workers[town] / 10 / 12;
+        all += wages;
+        if (by_town) {
+            by_town[town] = wages;
+        }
+    }
+    return all;
+}
 
 static building_levy_for_type building_levies[] = {
     {BUILDING_FORT_ARCHERS, FORT_LEVY_MONTHLY},
@@ -114,9 +139,36 @@ int city_finance_out_of_money(void)
     return city_data.finance.treasury <= -5000 || multiplayer_players_current_is_out_of_money();
 }
 
+// Co-op: every town has a tax rate of its own. Kept as the rate plus one: 0 means that the town has never
+// set one and follows the rate of the city.
+static uint8_t town_tax_rate[MULTIPLAYER_SEATS];
+
+static int is_town(int town)
+{
+    return town >= 0 && town < MULTIPLAYER_SEATS;
+}
+
+static int tax_rate_of_town(int town)
+{
+    return town_tax_rate[town] ? town_tax_rate[town] - 1 : city_data.finance.tax_percentage;
+}
+
 int city_finance_tax_percentage(void)
 {
-    return city_data.finance.tax_percentage;
+    // A screen shows the rate of the player's own town
+    int town = multiplayer_players_town_on_screen();
+    return town < 0 ? city_data.finance.tax_percentage : tax_rate_of_town(town);
+}
+
+int city_finance_tax_percentage_of_town(int town)
+{
+    return is_town(town) && multiplayer_players_enabled() ? tax_rate_of_town(town) : city_data.finance.tax_percentage;
+}
+
+int city_finance_tax_percentage_for_house(building *b)
+{
+    return multiplayer_players_enabled() ?
+        tax_rate_of_town(multiplayer_players_owner_of(b)) : city_data.finance.tax_percentage;
 }
 
 void city_finance_change_tax_percentage(int change)
@@ -127,22 +179,148 @@ void city_finance_change_tax_percentage(int change)
 void city_finance_set_tax_percentage(int new_rate)
 {
     city_data.finance.tax_percentage = calc_bound(new_rate, 0, 25);
+    // An order for the whole city (an event of the scenario) holds for every town
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        if (town_tax_rate[town]) {
+            town_tax_rate[town] = (uint8_t) (city_data.finance.tax_percentage + 1);
+        }
+    }
+}
+
+void city_finance_set_town_tax_percentage(int town, int new_rate)
+{
+    if (!is_town(town)) {
+        return;
+    }
+    // From the first rate that a town sets, every town keeps its own
+    for (int i = 0; i < MULTIPLAYER_SEATS; i++) {
+        if (!town_tax_rate[i]) {
+            town_tax_rate[i] = (uint8_t) (city_data.finance.tax_percentage + 1);
+        }
+    }
+    town_tax_rate[town] = (uint8_t) (calc_bound(new_rate, 0, 25) + 1);
+    // The rate of the city as a whole, which it keeps when it is played alone again: the average of its towns
+    int sum = 0;
+    int towns = 0;
+    for (int i = 0; i < MULTIPLAYER_SEATS; i++) {
+        if (multiplayer_players_get(i)->in_use) {
+            sum += tax_rate_of_town(i);
+            towns++;
+        }
+    }
+    if (towns) {
+        city_data.finance.tax_percentage = sum / towns;
+    }
+}
+
+void city_finance_forget_town_tax_rates(void)
+{
+    memset(town_tax_rate, 0, sizeof(town_tax_rate));
+}
+
+void city_finance_save_town_tax_rates(buffer *buf)
+{
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        buffer_write_u8(buf, town_tax_rate[town]);
+    }
+}
+
+void city_finance_load_town_tax_rates(buffer *buf)
+{
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        int rate = buffer_read_u8(buf);
+        town_tax_rate[town] = (uint8_t) (rate <= 26 ? rate : 0);
+    }
+}
+
+// What the houses with a tax collector owe in a month, before the tax rate, and who lives in them
+typedef struct {
+    int collected_patricians;
+    int collected_plebs;
+    int uncollected_patricians;
+    int uncollected_plebs;
+    int taxed_people;
+    int people;
+} town_taxes;
+
+static void count_taxes_of_towns(town_taxes taxes[MULTIPLAYER_SEATS])
+{
+    memset(taxes, 0, sizeof(town_taxes) * MULTIPLAYER_SEATS);
+    for (building_type type = BUILDING_HOUSE_SMALL_TENT; type <= BUILDING_HOUSE_LUXURY_PALACE; type++) {
+        for (building *b = building_first_of_type(type); b; b = b->next_of_type) {
+            if (b->state != BUILDING_STATE_IN_USE || !b->house_size) {
+                continue;
+            }
+            town_taxes *town = &taxes[multiplayer_players_owner_of(b)];
+            int is_patrician = b->subtype.house_level >= HOUSE_SMALL_VILLA;
+            int tax = b->house_population * difficulty_adjust_money(model_get_house(b->subtype.house_level)->tax_multiplier);
+            town->people += b->house_population;
+            if (b->house_tax_coverage) {
+                town->taxed_people += b->house_population;
+                if (is_patrician) {
+                    town->collected_patricians += tax;
+                } else {
+                    town->collected_plebs += tax;
+                }
+            } else if (is_patrician) {
+                town->uncollected_patricians += tax;
+            } else {
+                town->uncollected_plebs += tax;
+            }
+        }
+    }
+}
+
+static int monthly_taxes_of_town(const town_taxes *taxes, int town)
+{
+    int rate = tax_rate_of_town(town);
+    return calc_adjust_with_percentage(taxes->collected_patricians / 2, rate) +
+        calc_adjust_with_percentage(taxes->collected_plebs / 2, rate);
 }
 
 int city_finance_percentage_taxed_people(void)
 {
-    return city_data.taxes.percentage_taxed_people;
+    int town = multiplayer_players_town_on_screen();
+    if (town < 0) {
+        return city_data.taxes.percentage_taxed_people;
+    }
+    // Co-op: a screen shows the player's own town
+    town_taxes taxes[MULTIPLAYER_SEATS];
+    count_taxes_of_towns(taxes);
+    return calc_percentage(taxes[town].taxed_people, taxes[town].people);
 }
 
 int city_finance_estimated_tax_income(void)
 {
-    return city_data.finance.estimated_tax_income;
+    int town = multiplayer_players_town_on_screen();
+    if (town < 0) {
+        return city_data.finance.estimated_tax_income;
+    }
+    // Co-op: a screen shows the taxes of the player's own town: its part of what the houses pay now
+    town_taxes taxes[MULTIPLAYER_SEATS];
+    count_taxes_of_towns(taxes);
+    int own = 0;
+    int all = 0;
+    for (int i = 0; i < MULTIPLAYER_SEATS; i++) {
+        int monthly = monthly_taxes_of_town(&taxes[i], i);
+        all += monthly;
+        if (i == town) {
+            own = monthly;
+        }
+    }
+    return all > 0 ? (int) ((int64_t) city_data.finance.estimated_tax_income * own / all) : 0;
 }
 
 int city_finance_estimated_wages(void)
 {
-    // Co-op: a screen shows the wages of the player's own town
-    return city_labor_share_of_own_town(city_data.finance.estimated_wages);
+    int town = multiplayer_players_town_on_screen();
+    if (town < 0) {
+        return city_data.finance.estimated_wages;
+    }
+    // Co-op: a screen shows the wages of the player's own town: its part of what the towns pay now
+    int by_town[MULTIPLAYER_SEATS];
+    int all = monthly_wages_now(by_town);
+    return all > 0 ? (int) ((int64_t) city_data.finance.estimated_wages * by_town[town] / all) : 0;
 }
 
 void city_finance_process_import(int price)
@@ -237,7 +415,7 @@ void city_finance_calculate_totals(void)
 
 void city_finance_estimate_wages(void)
 {
-    int monthly_wages = city_data.labor.wages * city_data.labor.workers_employed / 10 / 12;
+    int monthly_wages = monthly_wages_now(0);
     city_data.finance.this_year.expenses.wages = city_data.finance.wages_so_far;
     city_data.finance.estimated_wages = (12 - game_time_month()) * monthly_wages + city_data.finance.wages_so_far;
 }
@@ -265,6 +443,16 @@ void city_finance_estimate_taxes(void)
     int monthly_plebs = calc_adjust_with_percentage(
         city_data.taxes.monthly.collected_plebs / 2,
         city_data.finance.tax_percentage);
+    if (multiplayer_players_enabled()) {
+        // Co-op: every town at its own tax rate
+        town_taxes taxes[MULTIPLAYER_SEATS];
+        count_taxes_of_towns(taxes);
+        monthly_patricians = 0;
+        monthly_plebs = 0;
+        for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+            monthly_plebs += monthly_taxes_of_town(&taxes[town], town);
+        }
+    }
     int estimated_rest_of_year = (12 - game_time_month()) * (monthly_patricians + monthly_plebs);
 
     city_data.finance.this_year.income.taxes =
@@ -283,8 +471,9 @@ static void collect_monthly_taxes(void)
     city_data.taxes.monthly.uncollected_patricians = 0;
     city_data.taxes.monthly.collected_patricians = 0;
 
-    // Co-op: what the taxed houses of every player owe
-    int taxed_by_owner[MULTIPLAYER_SEATS] = { 0 };
+    // Co-op: what the houses of every town owe
+    town_taxes owed[MULTIPLAYER_SEATS];
+    memset(owed, 0, sizeof(owed));
 
     for (int i = 0; i < MAX_HOUSE_LEVELS; i++) {
         city_data.population.at_level[i] = 0;
@@ -301,23 +490,27 @@ static void collect_monthly_taxes(void)
             city_data.population.at_level[b->subtype.house_level] += population;
 
             int tax = population * trm;
+            town_taxes *town = &owed[multiplayer_players_owner_of(b)];
             if (b->house_tax_coverage) {
                 if (is_patrician) {
                     city_data.taxes.taxed_patricians += population;
                     city_data.taxes.monthly.collected_patricians += tax;
+                    town->collected_patricians += tax;
                 } else {
                     city_data.taxes.taxed_plebs += population;
                     city_data.taxes.monthly.collected_plebs += tax;
+                    town->collected_plebs += tax;
                 }
                 b->tax_income_or_storage += tax;
-                taxed_by_owner[multiplayer_players_owner_of(b)] += tax;
             } else {
                 if (is_patrician) {
                     city_data.taxes.untaxed_patricians += population;
                     city_data.taxes.monthly.uncollected_patricians += tax;
+                    town->uncollected_patricians += tax;
                 } else {
                     city_data.taxes.untaxed_plebs += population;
                     city_data.taxes.monthly.uncollected_plebs += tax;
+                    town->uncollected_plebs += tax;
                 }
             }
         }
@@ -329,26 +522,37 @@ static void collect_monthly_taxes(void)
     int collected_plebs = calc_adjust_with_percentage(
         city_data.taxes.monthly.collected_plebs / 2,
         city_data.finance.tax_percentage);
+    int uncollected_patricians = calc_adjust_with_percentage(
+        city_data.taxes.monthly.uncollected_patricians / 2,
+        city_data.finance.tax_percentage);
+    int uncollected_plebs = calc_adjust_with_percentage(
+        city_data.taxes.monthly.uncollected_plebs / 2,
+        city_data.finance.tax_percentage);
+    if (multiplayer_players_enabled()) {
+        // Co-op: every town at its own tax rate, and the taxes of a house go to the player who owns it
+        collected_patricians = 0;
+        collected_plebs = 0;
+        uncollected_patricians = 0;
+        uncollected_plebs = 0;
+        for (int owner = 0; owner < MULTIPLAYER_SEATS; owner++) {
+            int rate = tax_rate_of_town(owner);
+            int patricians = calc_adjust_with_percentage(owed[owner].collected_patricians / 2, rate);
+            int plebs = calc_adjust_with_percentage(owed[owner].collected_plebs / 2, rate);
+            collected_patricians += patricians;
+            collected_plebs += plebs;
+            uncollected_patricians += calc_adjust_with_percentage(owed[owner].uncollected_patricians / 2, rate);
+            uncollected_plebs += calc_adjust_with_percentage(owed[owner].uncollected_plebs / 2, rate);
+            multiplayer_players_earmark(owner, patricians + plebs);
+        }
+    }
     int collected_total = collected_patricians + collected_plebs;
 
     city_data.taxes.yearly.collected_patricians += collected_patricians;
     city_data.taxes.yearly.collected_plebs += collected_plebs;
-    city_data.taxes.yearly.uncollected_patricians += calc_adjust_with_percentage(
-        city_data.taxes.monthly.uncollected_patricians / 2,
-        city_data.finance.tax_percentage);
-    city_data.taxes.yearly.uncollected_plebs += calc_adjust_with_percentage(
-        city_data.taxes.monthly.uncollected_plebs / 2,
-        city_data.finance.tax_percentage);
+    city_data.taxes.yearly.uncollected_patricians += uncollected_patricians;
+    city_data.taxes.yearly.uncollected_plebs += uncollected_plebs;
 
     city_data.finance.treasury += collected_total;
-
-    // Co-op: the taxes of a house go to the player who owns it. What rounding leaves over is shared.
-    int taxed_total = city_data.taxes.monthly.collected_patricians + city_data.taxes.monthly.collected_plebs;
-    if (taxed_total > 0) {
-        for (int owner = 0; owner < MULTIPLAYER_SEATS; owner++) {
-            multiplayer_players_earmark(owner, (int) ((int64_t) collected_total * taxed_by_owner[owner] / taxed_total));
-        }
-    }
 
     int total_patricians = city_data.taxes.taxed_patricians + city_data.taxes.untaxed_patricians;
     int total_plebs = city_data.taxes.taxed_plebs + city_data.taxes.untaxed_plebs;
@@ -361,9 +565,12 @@ static void collect_monthly_taxes(void)
 
 static void pay_monthly_wages(void)
 {
-    int wages = city_data.labor.wages * city_data.labor.workers_employed / 10 / 12;
-    // Co-op: every player pays the workers of their own buildings
-    multiplayer_players_earmark_wages(wages);
+    // Co-op: every player pays the workers of their own buildings, at the wages of their own town
+    int by_town[MULTIPLAYER_SEATS];
+    int wages = monthly_wages_now(by_town);
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        multiplayer_players_earmark(town, -by_town[town]);
+    }
     city_data.finance.treasury -= wages;
     city_data.finance.wages_so_far += wages;
     city_data.finance.wage_rate_paid_this_year += city_data.labor.wages;

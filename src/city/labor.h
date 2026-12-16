@@ -21,6 +21,18 @@ int city_labor_workers_unemployed(void);
 int city_labor_wages(void);
 void city_labor_change_wages(int amount);
 
+/**
+ * Co-op: every town pays wages of its own and has unemployment of its own.
+ * city_labor_wages() gives the wages of the player's own town to a screen and the wages of the city as a
+ * whole (the average of its towns) to everything else.
+ */
+int city_labor_wages_of_town(int town);
+int city_labor_unemployment_percentage_of_town(int town);
+void city_labor_set_town_wages(int town, int wages);
+void city_labor_forget_town_wages(void);
+void city_labor_save_town_wages(buffer *buf);
+void city_labor_load_town_wages(buffer *buf);
+
 int city_labor_wages_rome(void);
 int city_labor_raise_wages_rome(void);
 int city_labor_lower_wages_rome(void);
@@ -54,12 +66,6 @@ void city_labor_load_town_priorities(buffer *buf);
  * every town starts with the priorities of the city
  */
 void city_labor_forget_town_priorities(void);
-
-/**
- * Co-op: the part of a sum over all workers of the map that falls on the town of the player a screen is
- * shown to. In a game for one, and for the simulation, the whole sum.
- */
-int city_labor_share_of_own_town(int amount);
 
 /**
  * Co-op: the workforce of one player's town as it was last handed out, for tests and for the Players window

@@ -4,6 +4,9 @@
 
 #include "building/properties.h"
 #include "city/finance.h"
+#include "city/migration.h"
+#include "city/population.h"
+#include "city/sentiment.h"
 #include "city/warning.h"
 #include "core/string.h"
 #include "multiplayer/call.h"
@@ -15,7 +18,9 @@
 
 #define SAVED_SIZE 284 // the unused space at the end of a saved game
 #define SAVED_MAGIC 0x504f4f43u // "COOP"
-#define SAVED_VERSION 3 // 2 added the legions that are lent, 3 the labour priorities of every town
+// 2 added the legions that are lent, 3 the labour priorities of every town,
+// 4 the tax rate, wages, mood and migration of every town
+#define SAVED_VERSION 4
 #define MAX_LENT_LEGIONS 8
 #define DEBT_LIMIT 5000
 #define MAX_GIFT 1000000
@@ -244,19 +249,32 @@ void multiplayer_players_earmark_by_people(int amount)
     earmark_by_weights(amount, people);
 }
 
-void multiplayer_players_earmark_wages(int wages)
+int multiplayer_players_local_people(void)
 {
-    if (!wages || !multiplayer_players_enabled()) {
-        return;
+    if (!multiplayer_players_enabled()) {
+        return city_population();
     }
-    int workers[MULTIPLAYER_SEATS] = { 0 };
+    int people = 0;
+    for (building_type type = BUILDING_HOUSE_SMALL_TENT; type <= BUILDING_HOUSE_LUXURY_PALACE; type++) {
+        for (building *b = building_first_of_type(type); b; b = b->next_of_type) {
+            if (b->state == BUILDING_STATE_IN_USE && b->house_size &&
+                multiplayer_players_owner_of(b) == multiplayer_players_local()) {
+                people += b->house_population;
+            }
+        }
+    }
+    return people;
+}
+
+void multiplayer_players_count_workers(int workers[MULTIPLAYER_SEATS])
+{
+    memset(workers, 0, sizeof(int) * MULTIPLAYER_SEATS);
     for (int i = 1; i < building_count(); i++) {
         building *b = building_get(i);
         if (b->state == BUILDING_STATE_IN_USE && b->num_workers > 0 && multiplayer_players_has_owner(b)) {
             workers[multiplayer_players_owner_of(b)] += b->num_workers;
         }
     }
-    earmark_by_weights(-wages, workers);
 }
 
 int multiplayer_players_charge_interest(void)
@@ -621,6 +639,10 @@ void multiplayer_players_reset(void)
     memset(earmarked, 0, sizeof(earmarked));
     goods_town = -1;
     city_labor_forget_town_priorities();
+    city_labor_forget_town_wages();
+    city_finance_forget_town_tax_rates();
+    city_sentiment_forget_town_moods();
+    city_migration_forget_towns();
 }
 
 void multiplayer_players_save_state(buffer *buf)
@@ -647,6 +669,10 @@ void multiplayer_players_save_state(buffer *buf)
         buffer_write_u8(buf, used ? (uint8_t) (data.lent[i].to_player + 1) : 0);
     }
     city_labor_save_town_priorities(buf);
+    city_finance_save_town_tax_rates(buf);
+    city_labor_save_town_wages(buf);
+    city_sentiment_save_town_moods(buf);
+    city_migration_save_towns(buf);
     size_t written = buf->index - start;
     for (size_t i = written; i < SAVED_SIZE; i++) {
         buffer_write_u8(buf, 0);
@@ -686,6 +712,12 @@ void multiplayer_players_load_state(buffer *buf)
         city_labor_load_town_priorities(buf);
     } else {
         city_labor_forget_town_priorities();
+    }
+    if (version >= 4) {
+        city_finance_load_town_tax_rates(buf);
+        city_labor_load_town_wages(buf);
+        city_sentiment_load_town_moods(buf);
+        city_migration_load_towns(buf);
     }
     buffer_set(buf, (int) (start + SAVED_SIZE));
 }

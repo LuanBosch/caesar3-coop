@@ -612,15 +612,17 @@ char widget_top_menu_get_cosmetic_day_of_month(void)
 
 void widget_top_menu_draw(int force)
 {
-    // In a co-op game the player sees the money of their own purse instead of the whole treasury
+    // In a co-op game the player sees the money of their own purse instead of the whole treasury,
+    // and the people of their own town instead of everybody on the map
     int coop = multiplayer_players_enabled();
     int treasury = multiplayer_players_local_money();
+    int population = multiplayer_players_local_people();
 
     // Skip redraw if nothing changed
     if (!force &&
         drawn.coop == coop &&
         drawn.treasury == treasury &&
-        drawn.population == city_population() &&
+        drawn.population == population &&
         drawn.day == widget_top_menu_get_cosmetic_day_of_month() &&
         drawn.personal == city_emperor_personal_savings() &&
         drawn.culture == city_rating_culture() &&
@@ -658,7 +660,7 @@ void widget_top_menu_draw(int force)
         current_x += PANEL_MARGIN;
         data.population.start = current_x;
         current_x += lang_text_draw_colored(6, 1, current_x, 5, font, pop_color);
-        current_x += text_draw_number(city_population(), '@', "\0", current_x, 5, font, pop_color);
+        current_x += text_draw_number(population, '@', "\0", current_x, 5, font, pop_color);
         data.population.end = current_x;
         current_x += PANEL_MARGIN;
         data.date.start = current_x;
@@ -676,7 +678,7 @@ void widget_top_menu_draw(int force)
         // --- Draw Population ---
         int population_w = data.population.end - data.population.start;
 
-        draw_panel_with_text_and_number(data.population.start, 6, 1, city_population(), 3, population_w, font,
+        draw_panel_with_text_and_number(data.population.start, 6, 1, population, 3, population_w, font,
          pop_color, pop_color);
         // --- Draw Date ---
         int date_x = data.date.start;
@@ -723,7 +725,7 @@ void widget_top_menu_draw(int force)
     // --- Cache current state ---
     drawn.coop = coop;
     drawn.treasury = treasury;
-    drawn.population = city_population();
+    drawn.population = population;
     drawn.day = widget_top_menu_get_cosmetic_day_of_month();
     drawn.personal = city_emperor_personal_savings();
     drawn.culture = city_rating_culture();

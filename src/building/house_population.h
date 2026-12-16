@@ -46,6 +46,12 @@ int house_population_create_immigrants(int num_people);
  */
 int house_population_create_emigrants(int num_people);
 
+/**
+ * Co-op: the same for the houses of one town only (-1: every house)
+ */
+int house_population_create_immigrants_in_town(int num_people, int town);
+int house_population_create_emigrants_in_town(int num_people, int town);
+
 int house_population_get_capacity(building *house);
 
 #endif // BUILDING_HOUSE_POPULATION_H

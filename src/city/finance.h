@@ -1,6 +1,7 @@
 #ifndef CITY_FINANCE_H
 #define CITY_FINANCE_H
 
+#include "building/building.h"
 #include "building/type.h"
 #include "city/resource.h"
 #include "core/buffer.h"
@@ -91,6 +92,18 @@ int city_finance_tax_percentage(void);
 void city_finance_change_tax_percentage(int change);
 
 void city_finance_set_tax_percentage(int new_rate);
+
+/**
+ * Co-op: every town has a tax rate of its own.
+ * city_finance_tax_percentage() gives the rate of the player's own town to a screen and the rate of the city
+ * as a whole (the average of its towns) to everything else.
+ */
+int city_finance_tax_percentage_of_town(int town);
+int city_finance_tax_percentage_for_house(building *b);
+void city_finance_set_town_tax_percentage(int town, int new_rate);
+void city_finance_forget_town_tax_rates(void);
+void city_finance_save_town_tax_rates(buffer *buf);
+void city_finance_load_town_tax_rates(buffer *buf);
 
 int city_finance_percentage_taxed_people(void);
 

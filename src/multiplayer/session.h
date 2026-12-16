@@ -44,6 +44,8 @@ typedef struct {
     int drop_after_seconds;      /**< Breaks this player's connection to the host once, to exercise rejoining */
     int talk;                    /**< Sends a chat line and a map marker now and then */
     int split_city_after_seconds; /**< Host: gives the east half of the city to player 1 after this many seconds */
+    int rates_after_seconds;     /**< Sets the tax rate and wages of the own town: generous for players 0 and 2,
+                                      harsh for players 1 and 3 */
     const char *dump_dir;        /**< Writes the whole city state to sub folders of this folder, see below */
     int dump_from_tick;          /**< First checksum tick to write the city state at */
     int dump_count;              /**< Number of checksum ticks to write the city state at */

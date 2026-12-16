@@ -32,6 +32,7 @@ typedef struct {
         int test_drop_after_seconds;
         int test_talk;
         int test_split_city_after_seconds;
+        int test_rates_after_seconds;
         const char *test_dump_dir;
         int test_dump_from_tick;
         int test_dump_count;
