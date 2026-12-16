@@ -13,6 +13,20 @@
 #include "map/sprite.h"
 #include "map/terrain.h"
 #include "map/property.h"
+#include "multiplayer/players.h"
+
+// Co-op: the only town whose buildings are counted, -1 for all of them
+static int count_town = -1;
+
+void building_count_set_town(int town)
+{
+    count_town = town;
+}
+
+static int is_outside_count_town(building *b)
+{
+    return count_town >= 0 && multiplayer_players_owner_of(b) != count_town;
+}
 
 static const building_type building_set_farms[] = {
     BUILDING_WHEAT_FARM, BUILDING_VEGETABLE_FARM, BUILDING_FRUIT_FARM, BUILDING_OLIVE_FARM,
@@ -123,7 +137,7 @@ int building_count_active(building_type type)
     }
     int active = 0;
     for (building *b = building_first_of_type(type); b; b = b->next_of_type) {
-        if (building_is_active(b) && b == building_main(b)) {
+        if (building_is_active(b) && b == building_main(b) && !is_outside_count_town(b)) {
             active++;
         }
     }
@@ -141,7 +155,7 @@ int building_count_total(building_type type)
     int total = 0;
     for (building *b = building_first_of_type(type); b; b = b->next_of_type) {
         if ((b->state == BUILDING_STATE_IN_USE || b->state == BUILDING_STATE_CREATED ||
-            b->state == BUILDING_STATE_MOTHBALLED) && b == building_main(b)) {
+            b->state == BUILDING_STATE_MOTHBALLED) && b == building_main(b) && !is_outside_count_town(b)) {
             total++;
         }
     }
@@ -173,7 +187,8 @@ int building_count_upgraded(building_type type)
 {
     int upgraded = 0;
     for (building *b = building_first_of_type(type); b; b = b->next_of_type) {
-        if ((b->state == BUILDING_STATE_IN_USE || b->state == BUILDING_STATE_CREATED) && b->upgrade_level > 0 && b == building_main(b)) {
+        if ((b->state == BUILDING_STATE_IN_USE || b->state == BUILDING_STATE_CREATED) && b->upgrade_level > 0 &&
+            b == building_main(b) && !is_outside_count_town(b)) {
             upgraded++;
         }
     }

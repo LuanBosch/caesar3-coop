@@ -123,6 +123,12 @@ figure_type building_count_forts_get_figure_type_from_building(building_type typ
 int building_count_terrain_in_area(int minx, int miny, int maxx, int maxy, int terrain, int (*condition)(int));
 int building_count_terrain(int terrain, int (*condition)(int));
 
+/**
+ * Co-op: makes the counts of active, total and upgraded buildings count the buildings of one town only
+ * @param town The town, -1 to count all buildings again
+ */
+void building_count_set_town(int town);
+
 int building_count_bridges(int ship);
 int building_count_bridges_in_area(int minx, int miny, int maxx, int maxy, int ship);
 

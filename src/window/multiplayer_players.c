@@ -3,6 +3,7 @@
 #include "city/finance.h"
 #include "core/lang.h"
 #include "core/locale.h"
+#include "city/population.h"
 #include "city/sentiment.h"
 #include "core/string.h"
 #include "graphics/button.h"
@@ -40,7 +41,7 @@
 #define GIVE_BUTTON_SPACING 44
 #define ROW_HEIGHT 30
 #define GIVE_HINT_HEIGHT 22
-#define TOWN_HINT_HEIGHT 90
+#define TOWN_HINT_HEIGHT 122
 
 #define CLOSE_BUTTON_WIDTH 160
 #define CLOSE_BUTTON_HEIGHT 24
@@ -236,6 +237,8 @@ static void draw_foreground(void)
     int treasury = city_finance_treasury();
     lang_text_draw(CUSTOM_TRANSLATION, TR_MULTIPLAYER_PLAYERS_TREASURY, TEXT_X, data.treasury_y, FONT_NORMAL_BLACK);
     draw_money(treasury, MONEY_X, data.treasury_y, MONEY_WIDTH, treasury < 0 ? FONT_NORMAL_RED : FONT_NORMAL_BLACK);
+    // All towns together: the people who count for the population goal of the mission
+    draw_count(city_population(), PEOPLE_X, data.treasury_y, PEOPLE_WIDTH);
 
     if (data.can_give_to_somebody) {
         text_draw_multiline(translation_for(TR_MULTIPLAYER_PLAYERS_HINT), TEXT_X, data.hint_y, TEXT_WIDTH, 0,

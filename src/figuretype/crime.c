@@ -158,6 +158,9 @@ static void generate_rioter(building *b, int amount)
         f->terrain_usage = TERRAIN_USAGE_ENEMY;
     }
     city_ratings_peace_record_rioter();
+    if (multiplayer_players_enabled()) {
+        city_ratings_note_town_rioter(multiplayer_players_owner_of(b));
+    }
 
     tutorial_on_crime();
     city_message_apply_sound_interval(MESSAGE_CAT_RIOT);
@@ -217,6 +220,9 @@ static void generate_protestor(building *b)
             figure *f = figure_create(FIGURE_PROTESTER, x_road, y_road, DIR_4_BOTTOM);
             f->wait_ticks = 10 + (b->house_figure_generation_delay & 0xf);
             city_ratings_peace_record_criminal();
+            if (multiplayer_players_enabled()) {
+                city_ratings_note_town_criminal(multiplayer_players_owner_of(b));
+            }
         }
     }
     city_sentiment_set_crime_cooldown();

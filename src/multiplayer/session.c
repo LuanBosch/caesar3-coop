@@ -8,6 +8,7 @@
 #include "city/finance.h"
 #include "city/labor.h"
 #include "city/migration.h"
+#include "city/ratings.h"
 #include "city/mission.h"
 #include "city/sentiment.h"
 #include "city/victory.h"
@@ -33,6 +34,7 @@
 #include "city/culture.h"
 #include "city/gods.h"
 #include "city/resource.h"
+#include "window/advisor/ratings.h"
 #include "window/advisors.h"
 #include "figure/roamer_preview.h"
 #include "city/constants.h"
@@ -74,8 +76,8 @@
 // whatever computer they were built for (Windows, Mac). Give it a new name with every change that the
 // other copies must have too. "coop 3" came with release 3 (money per player, lending legions, chat),
 // "coop 4" with release 4 (a workforce of their own for every player), "coop 5" with release 5 (own goods),
-// "coop 6" with release 6 (own taxes, wages, mood and migration).
-#define COOP_VERSION "coop 6"
+// "coop 6" with release 6 (own taxes, wages, mood and migration), "coop 7" with release 7 (own ratings).
+#define COOP_VERSION "coop 7"
 
 #define CHECKSUM_INTERVAL 50       // ticks: once per game day
 #define ADVISOR_REFRESH_INTERVAL 50 // ticks: one game day
@@ -2434,7 +2436,7 @@ static void test_shots_step(void)
     }
     // A mouse that rests on the edge of the window would scroll the map away under the pictures
     mouse_set_position(screen_width() / 2, screen_height() / 2);
-    if (stage >= 23 || now - started < (time_millis) (12000 + stage * 2000)) {
+    if (stage >= 27 || now - started < (time_millis) (12000 + stage * 2000)) {
         return;
     }
     building *b;
@@ -2512,8 +2514,21 @@ static void test_shots_step(void)
             window_advisors_show_advisor(ADVISOR_CHIEF);
             break;
         case 22:
+            // The ratings advisor: the ratings of all towns together and of this player's own town
+            window_city_show();
+            window_advisors_show_advisor(ADVISOR_RATINGS);
+            break;
+        case 24:
+            // The same with the culture rating picked: the culture of this player's own town beside it
+            window_advisor_ratings_select(SELECTED_RATING_CULTURE);
+            window_city_show();
+            window_advisors_show_advisor(ADVISOR_RATINGS);
+            break;
+        case 26:
             window_city_show();
             break;
+        case 23:
+        case 25:
         case 1:
         case 3:
         case 5:
@@ -2974,6 +2989,15 @@ static void run_test_hooks(time_millis now)
         }
         session_log("TEST: the city as a whole: mood %d, tax %d%%, wages %d", city_sentiment_of_town(-1),
             city_finance_tax_percentage_of_town(-1), city_labor_wages_of_town(-1));
+        for (int seat = 0; seat < MULTIPLAYER_SEATS; seat++) {
+            if (multiplayer_players_get(seat)->in_use) {
+                session_log("TEST: ratings of town %d: culture %d, prosperity %d, peace %d", seat,
+                    city_rating_culture_of_town(seat), city_rating_prosperity_of_town(seat),
+                    city_rating_peace_of_town(seat));
+            }
+        }
+        session_log("TEST: ratings of the whole map: culture %d, prosperity %d, peace %d, favor %d",
+            city_rating_culture(), city_rating_prosperity(), city_rating_peace(), city_rating_favor());
         int trip_figure, trip_building, recent_trips;
         int trips = figure_action_trips_outside_town(&trip_figure, &trip_building, &recent_trips);
         session_log("TEST: goods walkers on their way to another player's building: %d in all, %d in the last 500 "

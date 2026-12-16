@@ -22,6 +22,13 @@
 
 void city_culture_update_coverage(void);
 
+/**
+ * Co-op: works out the coverage of the people of one town by the buildings of that town. The coverage
+ * figures give those of the town until city_culture_restore_city_coverage puts back those of the city.
+ */
+void city_culture_update_coverage_of_town(int town, int people);
+void city_culture_restore_city_coverage(void);
+
 int city_culture_coverage_tavern(void);
 int city_culture_coverage_theater(void);
 int city_culture_coverage_amphitheater(void);

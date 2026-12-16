@@ -6,16 +6,141 @@
 #include "city/culture.h"
 #include "city/data_private.h"
 #include "city/games.h"
+#include "city/labor.h"
 #include "city/victory.h"
 #include "core/calc.h"
 #include "core/config.h"
 #include "game/difficulty.h"
 #include "game/time.h"
+#include "multiplayer/players.h"
 #include "scenario/criteria.h"
 #include "scenario/property.h"
 
+#include <string.h>
+
 #define MONUMENT_CULTURE_BONUS 6
 #define GAMES_MONTHLY_FAVOUR_BONUS 2
+
+// Co-op: the ratings of every town by itself, from its own buildings, people, purse and troubles.
+// They decide nothing: the mission is won with the ratings of the whole map, which all towns make together.
+// A rating is kept as the value plus one: 0 means not known yet, which reads as the rating of the city.
+typedef struct {
+    uint8_t culture;
+    uint8_t prosperity;
+    uint8_t peace;
+    uint8_t years_of_peace;
+    uint8_t had_criminals;
+    uint8_t had_rioters;
+    uint8_t destroyed_buildings;
+    // What the purse must be above at the end of the year for the town to have made money:
+    // the purse at the start of the year, less what the player spent on building since
+    int32_t money_baseline;
+} town_ratings;
+
+static town_ratings towns[MULTIPLAYER_SEATS];
+
+static int is_town(int town)
+{
+    return town >= 0 && town < MULTIPLAYER_SEATS && multiplayer_players_enabled();
+}
+
+int city_rating_culture_of_town(int town)
+{
+    return is_town(town) && towns[town].culture ? towns[town].culture - 1 : city_data.ratings.culture;
+}
+
+int city_rating_prosperity_of_town(int town)
+{
+    return is_town(town) && towns[town].prosperity ? towns[town].prosperity - 1 : city_data.ratings.prosperity;
+}
+
+int city_rating_peace_of_town(int town)
+{
+    return is_town(town) && towns[town].peace ? towns[town].peace - 1 : city_data.ratings.peace;
+}
+
+void city_ratings_forget_towns(void)
+{
+    memset(towns, 0, sizeof(towns));
+}
+
+void city_ratings_save_towns(buffer *buf)
+{
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        const town_ratings *t = &towns[town];
+        buffer_write_u8(buf, t->culture);
+        buffer_write_u8(buf, t->prosperity);
+        buffer_write_u8(buf, t->peace);
+        buffer_write_u8(buf, t->years_of_peace);
+        buffer_write_u8(buf, (uint8_t) ((t->had_criminals ? 1 : 0) | (t->had_rioters ? 2 : 0)));
+        buffer_write_u8(buf, t->destroyed_buildings);
+        buffer_write_i32(buf, t->money_baseline);
+    }
+}
+
+void city_ratings_load_towns(buffer *buf)
+{
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        town_ratings *t = &towns[town];
+        t->culture = buffer_read_u8(buf);
+        t->prosperity = buffer_read_u8(buf);
+        t->peace = buffer_read_u8(buf);
+        t->years_of_peace = buffer_read_u8(buf);
+        int troubles = buffer_read_u8(buf);
+        t->had_criminals = troubles & 1 ? 1 : 0;
+        t->had_rioters = troubles & 2 ? 1 : 0;
+        t->destroyed_buildings = buffer_read_u8(buf);
+        t->money_baseline = buffer_read_i32(buf);
+        if (t->culture > 101 || t->prosperity > 101 || t->peace > 101) {
+            memset(t, 0, sizeof(*t));
+        }
+    }
+}
+
+// From the first time the ratings of the towns are worked out, every town keeps its own. A town starts
+// from the ratings the city has then.
+static void make_sure_towns_have_ratings(void)
+{
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        town_ratings *t = &towns[town];
+        if (!t->prosperity) {
+            t->prosperity = (uint8_t) (calc_bound(city_data.ratings.prosperity, 0, 100) + 1);
+            t->money_baseline = multiplayer_players_get(town)->purse;
+        }
+        if (!t->peace) {
+            t->peace = (uint8_t) (calc_bound(city_data.ratings.peace, 0, 100) + 1);
+            t->years_of_peace = (uint8_t) calc_bound(city_data.ratings.peace_years_of_peace, 0, 200);
+        }
+    }
+}
+
+static void change_town_rating(uint8_t *rating, int amount)
+{
+    if (*rating) {
+        *rating = (uint8_t) (calc_bound(*rating - 1 + amount, 0, 100) + 1);
+    }
+}
+
+void city_ratings_note_town_spent_on_building(int town, int cost)
+{
+    if (is_town(town)) {
+        towns[town].money_baseline -= cost;
+    }
+}
+
+void city_ratings_note_town_criminal(int town)
+{
+    if (is_town(town)) {
+        towns[town].had_criminals = 1;
+    }
+}
+
+void city_ratings_note_town_rioter(int town)
+{
+    if (is_town(town)) {
+        towns[town].had_rioters = 1;
+    }
+}
 
 int city_rating_culture(void)
 {
@@ -65,11 +190,29 @@ int city_rating_explanation_for(selected_rating rating)
 
 void city_ratings_reduce_prosperity_after_bailout(void)
 {
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        change_town_rating(&towns[town].prosperity, -3);
+    }
     city_data.ratings.prosperity -= 3;
     if (city_data.ratings.prosperity < 0) {
         city_data.ratings.prosperity = 0;
     }
     city_data.ratings.prosperity_explanation = 8;
+}
+
+void city_ratings_note_town_building_destroyed(int town, building_type type)
+{
+    if (!is_town(town)) {
+        return;
+    }
+    // The same buildings count as for the city: one that counts raises its number
+    int before = city_data.ratings.peace_destroyed_buildings;
+    city_data.ratings.peace_destroyed_buildings = 0;
+    city_ratings_peace_building_destroyed(type);
+    if (city_data.ratings.peace_destroyed_buildings && towns[town].destroyed_buildings < 12) {
+        towns[town].destroyed_buildings++;
+    }
+    city_data.ratings.peace_destroyed_buildings = before;
 }
 
 void city_ratings_peace_building_destroyed(building_type type)
@@ -122,14 +265,24 @@ void city_ratings_change_favor(int amount)
     city_data.ratings.favor = calc_bound(city_data.ratings.favor + amount, 0, 100);
 }
 
+static void set_city_peace(int value);
+static void set_city_prosperity(int value);
+
+// An event of the scenario that changes a rating of the city changes it for every town too
 void city_ratings_change_peace(int amount)
 {
-    city_ratings_set_peace(city_data.ratings.peace + amount);
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        change_town_rating(&towns[town].peace, amount);
+    }
+    set_city_peace(city_data.ratings.peace + amount);
 }
 
 void city_ratings_change_prosperity(int amount)
 {
-    city_ratings_set_prosperity(city_data.ratings.prosperity + amount);
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        change_town_rating(&towns[town].prosperity, amount);
+    }
+    set_city_prosperity(city_data.ratings.prosperity + amount);
 }
 
 static void update_peace_explanation(void)
@@ -159,10 +312,20 @@ static void update_peace_explanation(void)
     city_data.ratings.peace_explanation = reason;
 }
 
-void city_ratings_set_peace(int value)
+static void set_city_peace(int value)
 {
     city_data.ratings.peace = calc_bound(value, 0, 100);
     update_peace_explanation();
+}
+
+void city_ratings_set_peace(int value)
+{
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        if (towns[town].peace) {
+            towns[town].peace = (uint8_t) (calc_bound(value, 0, 100) + 1);
+        }
+    }
+    set_city_peace(value);
 }
 
 static int has_made_money(void)
@@ -240,10 +403,20 @@ static void update_prosperity_explanation(void)
     city_data.ratings.prosperity_explanation = reason;
 }
 
-void city_ratings_set_prosperity(int value)
+static void set_city_prosperity(int value)
 {
     city_data.ratings.prosperity = calc_bound(value, 0, 100);
     update_prosperity_explanation();
+}
+
+void city_ratings_set_prosperity(int value)
+{
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        if (towns[town].prosperity) {
+            towns[town].prosperity = (uint8_t) (calc_bound(value, 0, 100) + 1);
+        }
+    }
+    set_city_prosperity(value);
 }
 
 void city_ratings_reset_favor_emperor_change(void)
@@ -545,7 +718,149 @@ static void update_peace_rating(void)
     city_data.ratings.peace_num_rioters = 0;
     city_data.ratings.peace_destroyed_buildings = 0;
 
-    city_ratings_change_peace(change);
+    set_city_peace(city_data.ratings.peace + change);
+}
+
+// --- co-op: the ratings of every town ---
+
+typedef struct {
+    int people;
+    int poor;
+    int rich;
+    int houses;
+    int prosperity_points;
+} town_houses;
+
+static void count_houses_of_towns(town_houses of_town[MULTIPLAYER_SEATS])
+{
+    memset(of_town, 0, sizeof(town_houses) * MULTIPLAYER_SEATS);
+    for (building_type type = BUILDING_HOUSE_SMALL_TENT; type <= BUILDING_HOUSE_LUXURY_PALACE; type++) {
+        for (building *b = building_first_of_type(type); b; b = b->next_of_type) {
+            if (b->state != BUILDING_STATE_IN_USE || !b->house_size) {
+                continue;
+            }
+            town_houses *t = &of_town[multiplayer_players_owner_of(b)];
+            t->people += b->house_population;
+            if (b->subtype.house_level <= HOUSE_LARGE_SHACK) {
+                t->poor += b->house_population;
+            }
+            if (b->subtype.house_level >= HOUSE_SMALL_VILLA) {
+                t->rich += b->house_population;
+            }
+            t->houses++;
+            t->prosperity_points += model_get_house(b->subtype.house_level)->prosperity;
+        }
+    }
+}
+
+// The culture of a town: the same sum as for the city, with the buildings and the people of the town.
+// Runs before the culture of the city is worked out, which then puts the figures of the city back.
+static void update_town_cultures(const town_houses of_town[MULTIPLAYER_SEATS])
+{
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        int culture = 0;
+        if (multiplayer_players_get(town)->in_use && of_town[town].people > 0) {
+            city_culture_update_coverage_of_town(town, of_town[town].people);
+            building_count_set_town(town);
+            update_culture_rating();
+            building_count_set_town(-1);
+            culture = city_data.ratings.culture;
+            city_culture_restore_city_coverage();
+        }
+        towns[town].culture = (uint8_t) (calc_bound(culture, 0, 100) + 1);
+    }
+}
+
+// The prosperity of a town: the same yearly steps as for the city, with the figures of the town
+static void update_town_prosperities(const town_houses of_town[MULTIPLAYER_SEATS])
+{
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        town_ratings *t = &towns[town];
+        int purse = multiplayer_players_get(town)->purse;
+        if (!multiplayer_players_get(town)->in_use) {
+            t->money_baseline = purse;
+            continue;
+        }
+        int change = 0;
+        int unemployment = city_labor_unemployment_percentage_of_town(town);
+        if (unemployment < 5) {
+            change += 1;
+        } else if (unemployment >= 15) {
+            change -= 1;
+        }
+        if (purse > t->money_baseline) {
+            change += 5;
+        } else {
+            change -= 1;
+        }
+        t->money_baseline = purse;
+        if (city_data.resource.food_types_eaten >= 2) {
+            change += 1;
+        }
+        int wages = city_labor_wages_of_town(town);
+        if (wages >= city_data.labor.wages_rome + 2) {
+            change += 1;
+        } else if (wages < city_data.labor.wages_rome) {
+            change -= 1;
+        }
+        if (calc_percentage(of_town[town].poor, of_town[town].people) > 30) {
+            change -= 1;
+        }
+        if (calc_percentage(of_town[town].rich, of_town[town].people) > 10) {
+            change += 1;
+        }
+        if (city_data.finance.tribute_not_paid_last_year) {
+            change -= 1;
+        }
+        if (city_data.entertainment.hippodrome_shows > 0) {
+            change += 1;
+        }
+        int max = of_town[town].houses > 0 ? of_town[town].prosperity_points / of_town[town].houses : 0;
+        int prosperity = t->prosperity - 1 + change;
+        if (prosperity > max) {
+            prosperity = max;
+        }
+        t->prosperity = (uint8_t) (calc_bound(prosperity, 0, 100) + 1);
+    }
+}
+
+// The peace of a town: the same yearly steps as for the city, with the troubles of the town
+static void update_town_peaces(void)
+{
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        town_ratings *t = &towns[town];
+        if (multiplayer_players_get(town)->in_use) {
+            int change = t->years_of_peace < 2 ? 2 : 5;
+            if (t->had_criminals) {
+                change -= 1;
+            }
+            if (t->had_rioters) {
+                change -= 5;
+            }
+            change -= t->destroyed_buildings;
+            if (t->had_rioters || t->destroyed_buildings) {
+                t->years_of_peace = 0;
+            } else if (t->years_of_peace < 200) {
+                t->years_of_peace++;
+            }
+            t->peace = (uint8_t) (calc_bound(t->peace - 1 + change, 0, 100) + 1);
+        }
+        t->had_criminals = 0;
+        t->had_rioters = 0;
+        t->destroyed_buildings = 0;
+    }
+}
+
+static void update_town_ratings(int is_yearly_update)
+{
+    make_sure_towns_have_ratings();
+    town_houses of_town[MULTIPLAYER_SEATS];
+    count_houses_of_towns(of_town);
+    update_town_cultures(of_town);
+    if (is_yearly_update) {
+        update_town_prosperities(of_town);
+        update_town_peaces();
+    }
 }
 
 static void update_favor_rating(int is_yearly_update, int is_monthly_update)
@@ -658,6 +973,9 @@ static void update_favor_rating(int is_yearly_update, int is_monthly_update)
 
 void city_ratings_update(int is_yearly_update, int is_monthly_update)
 {
+    if (multiplayer_players_enabled()) {
+        update_town_ratings(is_yearly_update);
+    }
     update_culture_rating();
     update_favor_rating(is_yearly_update, is_monthly_update);
     calculate_max_prosperity();

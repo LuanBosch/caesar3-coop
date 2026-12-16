@@ -2,6 +2,7 @@
 #define CITY_RATINGS_H
 
 #include "building/type.h"
+#include "core/buffer.h"
 
 typedef enum {
     SELECTED_RATING_NONE = 0,
@@ -52,6 +53,21 @@ void city_ratings_update_favor_explanation(void);
 void city_ratings_update_explanations(void);
 
 void city_ratings_update(int is_yearly_update, int is_monthly_update);
+
+/**
+ * Co-op: the ratings of every town by itself. They decide nothing: the mission is won with the ratings of
+ * the whole map. Favor is with all towns together.
+ */
+int city_rating_culture_of_town(int town);
+int city_rating_prosperity_of_town(int town);
+int city_rating_peace_of_town(int town);
+void city_ratings_note_town_spent_on_building(int town, int cost);
+void city_ratings_note_town_criminal(int town);
+void city_ratings_note_town_rioter(int town);
+void city_ratings_note_town_building_destroyed(int town, building_type type);
+void city_ratings_forget_towns(void);
+void city_ratings_save_towns(buffer *buf);
+void city_ratings_load_towns(buffer *buf);
 
 int city_ratings_prosperity_max(void);
 

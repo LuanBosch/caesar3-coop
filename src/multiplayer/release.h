@@ -15,7 +15,7 @@
  * Release 1 was the first shared version (15 December 2026), which could not update itself.
  */
 #ifndef COOP_RELEASE
-#define COOP_RELEASE 6
+#define COOP_RELEASE 7
 #endif
 
 #endif // MULTIPLAYER_RELEASE_H

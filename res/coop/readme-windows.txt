@@ -87,6 +87,12 @@ HOW CO-OP WORKS
   whether newcomers come to your town or people leave it. A town that is
   run badly loses its people; the towns next to it do not. The top of the
   screen shows the people of your own town.
+- Your own ratings, one goal: every town has a culture, prosperity and
+  peace rating of its own, from its own buildings, people, purse and
+  troubles. The ratings advisor shows them next to the large figures, which
+  count all towns together. The mission is won with those large figures
+  and with the people of all towns together, so you win as a team. Favour
+  with Caesar is shared.
 - Your own goods: what your farms and workshops make goes to your own
   granaries and warehouses, your markets feed your own houses from your
   own stock, and your docks load and unload for your own warehouses. Goods
@@ -121,8 +127,8 @@ HOW CO-OP WORKS
   their own debt. Somebody who joins a city for the first time gets an
   equal share of the money of the players who are there.
 - The Co-op menu at the top of the screen shows every player's money, people
-  and the mood of their town. There you can also give money to another
-  player.
+  and the mood of their town, and the money and people of all towns
+  together. There you can also give money to another player.
 - Pause and game speed are shared: when one player pauses, the game pauses
   for everybody.
 - Turning the map turns it for everybody.

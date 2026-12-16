@@ -6,6 +6,7 @@
 #include "city/message.h"
 #include "city/population.h"
 #include "city/ratings.h"
+#include "multiplayer/players.h"
 #include "core/image.h"
 #include "figuretype/missile.h"
 #include "figuretype/wall.h"
@@ -345,6 +346,9 @@ void building_destroy_by_enemy(int x, int y, int grid_offset)
             figure_create_explosion_cloud(x, y, b->size, 0);
         } else if (b->state == BUILDING_STATE_IN_USE || b->state == BUILDING_STATE_MOTHBALLED) {
             city_ratings_peace_building_destroyed(b->type);
+            if (multiplayer_players_enabled() && multiplayer_players_has_owner(b)) {
+                city_ratings_note_town_building_destroyed(multiplayer_players_owner_of(b), b->type);
+            }
             building_destroy_by_collapse(b);
         }
     } else {

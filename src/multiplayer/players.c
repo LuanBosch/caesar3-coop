@@ -6,8 +6,10 @@
 #include "city/finance.h"
 #include "city/migration.h"
 #include "city/population.h"
+#include "city/ratings.h"
 #include "city/sentiment.h"
 #include "city/warning.h"
+#include "core/log.h"
 #include "core/string.h"
 #include "multiplayer/call.h"
 #include "multiplayer/command.h"
@@ -19,8 +21,8 @@
 #define SAVED_SIZE 284 // the unused space at the end of a saved game
 #define SAVED_MAGIC 0x504f4f43u // "COOP"
 // 2 added the legions that are lent, 3 the labour priorities of every town,
-// 4 the tax rate, wages, mood and migration of every town
-#define SAVED_VERSION 4
+// 4 the tax rate, wages, mood and migration of every town, 5 the ratings of every town
+#define SAVED_VERSION 5
 #define MAX_LENT_LEGIONS 8
 #define DEBT_LIMIT 5000
 #define MAX_GIFT 1000000
@@ -643,6 +645,7 @@ void multiplayer_players_reset(void)
     city_finance_forget_town_tax_rates();
     city_sentiment_forget_town_moods();
     city_migration_forget_towns();
+    city_ratings_forget_towns();
 }
 
 void multiplayer_players_save_state(buffer *buf)
@@ -673,7 +676,11 @@ void multiplayer_players_save_state(buffer *buf)
     city_labor_save_town_wages(buf);
     city_sentiment_save_town_moods(buf);
     city_migration_save_towns(buf);
+    city_ratings_save_towns(buf);
     size_t written = buf->index - start;
+    if (written > SAVED_SIZE) {
+        log_error("The co-op part of the saved game is too large", 0, (int) written);
+    }
     for (size_t i = written; i < SAVED_SIZE; i++) {
         buffer_write_u8(buf, 0);
     }
@@ -718,6 +725,9 @@ void multiplayer_players_load_state(buffer *buf)
         city_labor_load_town_wages(buf);
         city_sentiment_load_town_moods(buf);
         city_migration_load_towns(buf);
+    }
+    if (version >= 5) {
+        city_ratings_load_towns(buf);
     }
     buffer_set(buf, (int) (start + SAVED_SIZE));
 }

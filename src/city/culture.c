@@ -34,7 +34,11 @@ static struct {
     int oracle;
     int tavern;
     int arena;
-} coverage;
+} coverage, city_coverage;
+
+// Co-op: the people of the town whose coverage is worked out, -1 for the whole city
+static int town_people = -1;
+static int city_religion_coverage;
 
 int city_culture_coverage_tavern(void)
 {
@@ -121,9 +125,27 @@ static int top(int input)
     return input > 100 ? 100 : input;
 }
 
+void city_culture_update_coverage_of_town(int town, int people)
+{
+    // What holds for the whole city comes back with city_culture_restore_city_coverage
+    city_coverage = coverage;
+    city_religion_coverage = city_data.culture.religion_coverage;
+    town_people = people;
+    building_count_set_town(town);
+    city_culture_update_coverage();
+    building_count_set_town(-1);
+    town_people = -1;
+}
+
+void city_culture_restore_city_coverage(void)
+{
+    coverage = city_coverage;
+    city_data.culture.religion_coverage = city_religion_coverage;
+}
+
 void city_culture_update_coverage(void)
 {
-    int population = city_data.population.population;
+    int population = town_people >= 0 ? town_people : city_data.population.population;
 
     // entertainment
     coverage.tavern = top(calc_percentage(city_culture_get_tavern_person_coverage(), population));
@@ -211,13 +233,21 @@ void city_culture_update_coverage(void)
 
     // education
     city_population_calculate_educational_age();
+    int school_age = city_population_school_age();
+    int academy_age = city_population_academy_age();
+    if (town_people >= 0) {
+        // The children of a town: its part of the children of the map
+        int all_people = city_data.population.population;
+        school_age = all_people > 0 ? (int) ((int64_t) school_age * town_people / all_people) : 0;
+        academy_age = all_people > 0 ? (int) ((int64_t) academy_age * town_people / all_people) : 0;
+    }
 
     coverage.school = top(calc_percentage(
-        city_culture_get_school_person_coverage(), city_population_school_age()));
+        city_culture_get_school_person_coverage(), school_age));
     coverage.library = top(calc_percentage(
         city_culture_get_library_person_coverage(), population));
     coverage.academy = top(calc_percentage(
-        city_culture_get_academy_person_coverage(), city_population_academy_age()));
+        city_culture_get_academy_person_coverage(), academy_age));
 
     // health
     coverage.hospital = top(calc_percentage(

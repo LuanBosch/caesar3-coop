@@ -12,10 +12,41 @@
 #include "graphics/panel.h"
 #include "graphics/text.h"
 #include "graphics/window.h"
+#include "multiplayer/players.h"
 #include "scenario/criteria.h"
 #include "scenario/property.h"
+#include "translation/translation.h"
 
 #define ADVISOR_HEIGHT 27
+
+// Co-op: the rating of the player's own town, at the right of the line that names the rating.
+// The large figures are those of all towns together.
+static void draw_own_town_rating(int value)
+{
+    if (!multiplayer_players_enabled()) {
+        return;
+    }
+    const uint8_t *label = translation_for(TR_MULTIPLAYER_RATINGS_OWN_TOWN);
+    int label_width = text_get_width(label, FONT_NORMAL_WHITE);
+    int x = 568 - label_width - text_get_number_width(value, '@', "", FONT_NORMAL_WHITE);
+    text_draw(label, x, 359, FONT_NORMAL_WHITE, 0);
+    text_draw_number(value, '@', "", x + label_width, 359, FONT_NORMAL_WHITE, 0);
+}
+
+// Co-op, no rating picked: the three ratings of the player's own town and what the large figures are
+static void draw_own_town_summary(void)
+{
+    int town = multiplayer_players_local();
+    int x = 72;
+    x += text_draw(translation_for(TR_MULTIPLAYER_RATINGS_OWN_TOWN), x, 361, FONT_NORMAL_WHITE, 0);
+    x += lang_text_draw(53, 1, x, 361, FONT_NORMAL_WHITE);
+    x += text_draw_number(city_rating_culture_of_town(town), '@', "  ", x, 361, FONT_NORMAL_WHITE, 0);
+    x += lang_text_draw(53, 2, x, 361, FONT_NORMAL_WHITE);
+    x += text_draw_number(city_rating_prosperity_of_town(town), '@', "  ", x, 361, FONT_NORMAL_WHITE, 0);
+    x += lang_text_draw(53, 3, x, 361, FONT_NORMAL_WHITE);
+    text_draw_number(city_rating_peace_of_town(town), '@', "", x, 361, FONT_NORMAL_WHITE, 0);
+    text_draw(translation_for(TR_MULTIPLAYER_RATINGS_TEAM_HINT), 72, 377, FONT_NORMAL_WHITE, 0);
+}
 
 static void button_rating(const generic_button *button);
 
@@ -34,6 +65,11 @@ static selected_rating shown_rating(void)
 {
     // Until the player picks one, the rating that was selected when the city was saved
     return own_selected_rating != SELECTED_RATING_NONE ? own_selected_rating : city_rating_selected();
+}
+
+void window_advisor_ratings_select(selected_rating rating)
+{
+    own_selected_rating = rating;
 }
 
 void draw_rating_column(int x_offset, int y_offset, int value, int has_reached)
@@ -123,6 +159,7 @@ static int draw_background(void)
     switch (shown_rating()) {
         case SELECTED_RATING_CULTURE:
             lang_text_draw(53, 1, 72, 359, FONT_NORMAL_WHITE);
+            draw_own_town_rating(city_rating_culture_of_town(multiplayer_players_local()));
             if (culture <= 90) {
                 lang_text_draw_multiline(53, 9 + city_rating_explanation_for(SELECTED_RATING_CULTURE),
                     72, 374, 496, FONT_NORMAL_WHITE);
@@ -134,6 +171,7 @@ static int draw_background(void)
         {
             int line_width;
             lang_text_draw(53, 2, 72, 359, FONT_NORMAL_WHITE);
+            draw_own_town_rating(city_rating_prosperity_of_town(multiplayer_players_local()));
             if (prosperity <= 90) {
                 line_width = lang_text_draw_multiline(53, 16 + city_rating_explanation_for(SELECTED_RATING_PROSPERITY),
                     72, 374, 496, FONT_NORMAL_WHITE);
@@ -151,6 +189,7 @@ static int draw_background(void)
         }
         case SELECTED_RATING_PEACE:
             lang_text_draw(53, 3, 72, 359, FONT_NORMAL_WHITE);
+            draw_own_town_rating(city_rating_peace_of_town(multiplayer_players_local()));
             if (peace <= 90) {
                 lang_text_draw_multiline(53, 41 + city_rating_explanation_for(SELECTED_RATING_PEACE),
                     72, 374, 496, FONT_NORMAL_WHITE);
@@ -168,7 +207,12 @@ static int draw_background(void)
             }
             break;
         default:
-            lang_text_draw_centered(53, 8, 72, 380, 496, FONT_NORMAL_WHITE);
+            if (multiplayer_players_enabled()) {
+                draw_own_town_summary();
+                lang_text_draw_centered(53, 8, 72, 396, 496, FONT_NORMAL_WHITE);
+            } else {
+                lang_text_draw_centered(53, 8, 72, 380, 496, FONT_NORMAL_WHITE);
+            }
             break;
     }
 

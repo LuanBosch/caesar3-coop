@@ -18,6 +18,8 @@
 #include "core/log.h"
 #include "core/random.h"
 #include "empire/trade_prices.h"
+#include "city/ratings.h"
+#include "multiplayer/command.h"
 #include "multiplayer/players.h"
 #include "game/difficulty.h"
 #include "game/time.h"
@@ -375,6 +377,10 @@ void city_finance_process_construction(int cost)
 {
     city_data.finance.treasury -= cost;
     city_data.finance.this_year.expenses.construction += cost;
+    // Co-op: what a player spends on building does not count as money their town lost
+    if (multiplayer_players_enabled() && multiplayer_command_current_player() >= 0) {
+        city_ratings_note_town_spent_on_building(multiplayer_command_current_player(), cost);
+    }
 }
 
 void city_finance_update_interest(void)
