@@ -177,6 +177,9 @@ void multiplayer_call_core_execute(int call, const int32_t *a, int num_args)
         case MP_CALL_PLAYER_LEFT:
             multiplayer_players_execute_player_left(a[0]);
             break;
+        case MP_CALL_LEGION_LEND:
+            multiplayer_players_execute_lend_legion(multiplayer_call_player(), a[0], a[1]);
+            break;
         default:
             break;
     }

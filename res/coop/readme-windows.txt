@@ -77,7 +77,15 @@ HOW CO-OP WORKS
   of another player, nothing happens and a line at the top of the screen
   says whose it is.
 - Your own legions: a legion takes its orders from the player who built its
-  fort.
+  fort. You can lend a legion to another player: click the legion, then the
+  sign "Lend this legion" on top of its window. Click it again to pass it on
+  or to take it back.
+- Colours: every player has a colour. The ground under a building shows the
+  colour of its owner, and the Co-op menu shows who has which colour.
+- Talking: press Enter to type a message to the other players. Press M to
+  show them the place under your mouse: it lights up on their map. Press G
+  to jump to the place somebody showed you, or to where enemies attack.
+  Messages, what the others build and alarms appear at the bottom left.
 - Roads, walls, aqueducts, gardens and plazas belong to nobody. Anybody can
   build them anywhere and clear them.
 - While a player is away from the game, the others can look after that
@@ -86,10 +94,12 @@ HOW CO-OP WORKS
 - Everything that is about the whole map is decided by everybody: tax rate
   and wages, trade with other cities, festivals, Caesar's requests.
 - Money: every player has their own purse, shown at the top of the screen.
-  What you build comes out of your own purse. The taxes of a house go to the
-  player who owns that house. Everything else the city earns and pays by
-  itself (wages, trade, tribute, interest) is shared equally by the players
-  who are in the game. Somebody who joins a city for the first time gets an
+  What you build comes out of your own purse, and your town earns and pays
+  for itself: the taxes of your houses, the wages of the workers in your
+  buildings, what your warehouses and granaries buy from and sell to
+  traders, the upkeep of your buildings. Caesar's tribute is split by the
+  number of people in each town. A player who is in debt pays interest on
+  their own debt. Somebody who joins a city for the first time gets an
   equal share of the money of the players who are there.
 - The Co-op menu at the top of the screen shows every player's money, people
   and buildings. There you can also give money to another player.
@@ -105,6 +115,9 @@ HOW CO-OP WORKS
 - When somebody leaves, the others play on. When the host leaves, the game
   ends for everybody, so the host should save first (File, Save game).
   To continue another day the host loads that saved game and the others join.
+- If your connection drops, the game tries to rejoin by itself for ten
+  minutes. Your city stands still meanwhile, and you get your town and your
+  money back as soon as you are in again.
 
 
 UPDATES

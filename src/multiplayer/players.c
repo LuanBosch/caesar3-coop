@@ -13,13 +13,19 @@
 
 #define SAVED_SIZE 284 // the unused space at the end of a saved game
 #define SAVED_MAGIC 0x504f4f43u // "COOP"
-#define SAVED_VERSION 1
+#define SAVED_VERSION 2 // 2 added the legions that are lent
+#define MAX_LENT_LEGIONS 8
 #define DEBT_LIMIT 5000
 #define MAX_GIFT 1000000
 
 static struct {
     multiplayer_player_info seats[MULTIPLAYER_SEATS];
     int next_odd_denarius; // seat that gets the next denarius that cannot be shared equally
+    struct {
+        int fort_building_id; // 0: unused entry
+        int lender;           // the owner at the time: a fort that later reuses the number is not meant
+        int to_player;
+    } lent[MAX_LENT_LEGIONS];
 } data;
 
 static const multiplayer_player_info empty_seat;
@@ -27,6 +33,14 @@ static const multiplayer_player_info empty_seat;
 // Money of the tick that is running which belongs to one player. Empty between ticks, so not saved.
 static int earmarked[MULTIPLAYER_SEATS];
 static int refusals;
+
+// What went to single players and what was shared by all since the program started, for tests
+static struct {
+    int own_in;
+    int own_out;
+    int shared_in;
+    int shared_out;
+} test_totals;
 
 static int is_seat(int player)
 {
@@ -146,9 +160,77 @@ void multiplayer_players_settle_order(int player, int shared)
 
 void multiplayer_players_earmark(int player, int amount)
 {
-    if (multiplayer_players_enabled() && is_seat(player)) {
+    // Between ticks nothing is waiting to be settled: money of an order goes to the player who gave it
+    if (multiplayer_players_enabled() && is_seat(player) && multiplayer_session_is_running_tick()) {
         earmarked[player] += amount;
     }
+}
+
+void multiplayer_players_earmark_for_owner(building *b, int amount)
+{
+    if (!amount || !b || !multiplayer_players_enabled() || !multiplayer_players_has_owner(b)) {
+        return;
+    }
+    multiplayer_players_earmark(multiplayer_players_owner_of(b), amount);
+}
+
+// Splits an amount by weights. What rounding leaves over stays with the city, and so is shared equally.
+static void earmark_by_weights(int amount, const int *weights)
+{
+    int64_t total = 0;
+    for (int i = 0; i < MULTIPLAYER_SEATS; i++) {
+        total += weights[i];
+    }
+    if (total <= 0) {
+        return;
+    }
+    for (int i = 0; i < MULTIPLAYER_SEATS; i++) {
+        if (weights[i] > 0) {
+            multiplayer_players_earmark(i, (int) ((int64_t) amount * weights[i] / total));
+        }
+    }
+}
+
+void multiplayer_players_earmark_by_people(int amount)
+{
+    if (!amount || !multiplayer_players_enabled()) {
+        return;
+    }
+    int people[MULTIPLAYER_SEATS];
+    for (int i = 0; i < MULTIPLAYER_SEATS; i++) {
+        int buildings;
+        multiplayer_players_count_town(i, &people[i], &buildings);
+    }
+    earmark_by_weights(amount, people);
+}
+
+void multiplayer_players_earmark_wages(int wages)
+{
+    if (!wages || !multiplayer_players_enabled()) {
+        return;
+    }
+    int workers[MULTIPLAYER_SEATS] = { 0 };
+    for (int i = 1; i < building_count(); i++) {
+        building *b = building_get(i);
+        if (b->state == BUILDING_STATE_IN_USE && b->num_workers > 0 && multiplayer_players_has_owner(b)) {
+            workers[multiplayer_players_owner_of(b)] += b->num_workers;
+        }
+    }
+    earmark_by_weights(-wages, workers);
+}
+
+int multiplayer_players_charge_interest(void)
+{
+    int total = 0;
+    for (int i = 0; i < MULTIPLAYER_SEATS; i++) {
+        if (data.seats[i].in_use && data.seats[i].purse < 0) {
+            // Ten percent a year, like the city pays on its debt in a game for one
+            int interest = (int) ((int64_t) -data.seats[i].purse * 10 / 100 / 12);
+            multiplayer_players_earmark(i, -interest);
+            total += interest;
+        }
+    }
+    return total;
 }
 
 void multiplayer_players_settle_tick(void)
@@ -161,9 +243,13 @@ void multiplayer_players_settle_tick(void)
         if (earmarked[i] && data.seats[i].present) {
             data.seats[i].purse += earmarked[i];
             change -= earmarked[i];
+            test_totals.own_in += earmarked[i] > 0 ? earmarked[i] : 0;
+            test_totals.own_out += earmarked[i] < 0 ? -earmarked[i] : 0;
         }
         earmarked[i] = 0;
     }
+    test_totals.shared_in += change > 0 ? change : 0;
+    test_totals.shared_out += change < 0 ? -change : 0;
     share(change);
 }
 
@@ -238,9 +324,99 @@ int multiplayer_players_owner_of_legion(const formation *m)
     return multiplayer_players_owner_of(building_get(m->building_id));
 }
 
+static void tell_player(const char *text);
+
+int multiplayer_players_legion_lent_to(const formation *m)
+{
+    if (!multiplayer_players_enabled() || m->building_id <= 0) {
+        return -1;
+    }
+    int owner = multiplayer_players_owner_of_legion(m);
+    for (int i = 0; i < MAX_LENT_LEGIONS; i++) {
+        if (data.lent[i].fort_building_id == m->building_id && data.lent[i].lender == owner &&
+            is_seat(data.lent[i].to_player) && data.seats[data.lent[i].to_player].in_use) {
+            return data.lent[i].to_player;
+        }
+    }
+    return -1;
+}
+
+int multiplayer_players_num_lent_legions(void)
+{
+    int count = 0;
+    for (int i = 0; i < MAX_LENT_LEGIONS; i++) {
+        if (data.lent[i].fort_building_id > 0) {
+            count++;
+        }
+    }
+    return count;
+}
+
 int multiplayer_players_may_command(const formation *m)
 {
-    return may_decide_for(multiplayer_players_owner_of_legion(m));
+    if (may_decide_for(multiplayer_players_owner_of_legion(m))) {
+        return 1;
+    }
+    int lent_to = multiplayer_players_legion_lent_to(m);
+    return lent_to >= 0 && lent_to == deciding_player();
+}
+
+void multiplayer_players_execute_lend_legion(int by_player, int formation_id, int to_player)
+{
+    if (!multiplayer_players_enabled() || formation_id <= 0 || formation_id >= formation_count()) {
+        return;
+    }
+    const formation *m = formation_get(formation_id);
+    if (!m->in_use || !m->is_legion || m->building_id <= 0) {
+        return;
+    }
+    int owner = multiplayer_players_owner_of_legion(m);
+    if (by_player != owner) {
+        return;
+    }
+    int lend = is_seat(to_player) && to_player != owner && data.seats[to_player].in_use;
+    int slot = -1;
+    for (int i = 0; i < MAX_LENT_LEGIONS; i++) {
+        if (data.lent[i].fort_building_id == m->building_id) {
+            slot = i;
+            break;
+        }
+        // An entry is free when it was never used or when its fort is gone
+        int fort = data.lent[i].fort_building_id;
+        int gone = fort <= 0 || fort >= building_count() || building_get(fort)->state != BUILDING_STATE_IN_USE ||
+            !building_is_fort(building_get(fort)->type);
+        if (slot < 0 && gone) {
+            slot = i;
+        }
+    }
+    if (slot < 0) {
+        return;
+    }
+    int local = multiplayer_players_local();
+    int had_it = data.lent[slot].fort_building_id == m->building_id && data.lent[slot].lender == owner ?
+        data.lent[slot].to_player : -1;
+    char text[120];
+    if (lend) {
+        data.lent[slot].fort_building_id = m->building_id;
+        data.lent[slot].lender = owner;
+        data.lent[slot].to_player = to_player;
+        if (owner == local) {
+            snprintf(text, sizeof(text), "You lent the legion to %s.", data.seats[to_player].name);
+            tell_player(text);
+        } else if (to_player == local) {
+            snprintf(text, sizeof(text), "%s lent you a legion. You can command it now.", data.seats[owner].name);
+            tell_player(text);
+        }
+    } else {
+        memset(&data.lent[slot], 0, sizeof(data.lent[slot]));
+        if (owner == local) {
+            tell_player("You took the legion back.");
+        }
+    }
+    if (had_it >= 0 && had_it != (lend ? to_player : -1) && had_it == local) {
+        snprintf(text, sizeof(text), "%s took the legion back.", data.seats[owner].name);
+        tell_player(text);
+    }
 }
 
 void multiplayer_players_say_not_yours(int owner, int is_legion)
@@ -257,6 +433,26 @@ void multiplayer_players_say_not_yours(int owner, int is_legion)
         snprintf(text, sizeof(text), "%s owns that. Only the owner can change it.", data.seats[owner].name);
     }
     multiplayer_session_show_city_notice(text);
+}
+
+void multiplayer_players_get_test_totals(int *own_in, int *own_out, int *shared_in, int *shared_out)
+{
+    *own_in = test_totals.own_in;
+    *own_out = test_totals.own_out;
+    *shared_in = test_totals.shared_in;
+    *shared_out = test_totals.shared_out;
+}
+
+static int town_colors_hidden;
+
+int multiplayer_players_show_town_colors(void)
+{
+    return !town_colors_hidden;
+}
+
+void multiplayer_players_set_show_town_colors(int show)
+{
+    town_colors_hidden = !show;
 }
 
 int multiplayer_players_num_refusals(void)
@@ -402,6 +598,12 @@ void multiplayer_players_save_state(buffer *buf)
             buffer_write_u8(buf, c < length ? (uint8_t) seat->name[c] : 0);
         }
     }
+    for (int i = 0; i < MAX_LENT_LEGIONS; i++) {
+        int used = data.lent[i].fort_building_id > 0;
+        buffer_write_u16(buf, used ? (uint16_t) data.lent[i].fort_building_id : 0);
+        buffer_write_u8(buf, used ? (uint8_t) (data.lent[i].lender + 1) : 0);
+        buffer_write_u8(buf, used ? (uint8_t) (data.lent[i].to_player + 1) : 0);
+    }
     size_t written = buf->index - start;
     for (size_t i = written; i < SAVED_SIZE; i++) {
         buffer_write_u8(buf, 0);
@@ -412,7 +614,11 @@ void multiplayer_players_load_state(buffer *buf)
 {
     size_t start = buf->index;
     multiplayer_players_reset();
-    if (buffer_read_u32(buf) == SAVED_MAGIC && buffer_read_u8(buf) == SAVED_VERSION) {
+    int version = 0;
+    if (buffer_read_u32(buf) == SAVED_MAGIC) {
+        version = buffer_read_u8(buf);
+    }
+    if (version >= 1 && version <= SAVED_VERSION) {
         data.next_odd_denarius = buffer_read_u8(buf) % MULTIPLAYER_SEATS;
         for (int i = 0; i < MULTIPLAYER_SEATS; i++) {
             multiplayer_player_info *seat = &data.seats[i];
@@ -423,6 +629,14 @@ void multiplayer_players_load_state(buffer *buf)
                 seat->name[c] = (char) buffer_read_u8(buf);
             }
             seat->name[MULTIPLAYER_SEAT_NAME_MAX - 1] = 0;
+        }
+        for (int i = 0; version >= 2 && i < MAX_LENT_LEGIONS; i++) {
+            data.lent[i].fort_building_id = buffer_read_u16(buf);
+            data.lent[i].lender = (int) buffer_read_u8(buf) - 1;
+            data.lent[i].to_player = (int) buffer_read_u8(buf) - 1;
+            if (!is_seat(data.lent[i].lender) || !is_seat(data.lent[i].to_player)) {
+                memset(&data.lent[i], 0, sizeof(data.lent[i]));
+            }
         }
     }
     buffer_set(buf, (int) (start + SAVED_SIZE));

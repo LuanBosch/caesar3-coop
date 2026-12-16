@@ -618,6 +618,8 @@ static void start_multiplayer(const augustus_args *args)
     test_options.exit_after_seconds = args->multiplayer.exit_after_seconds;
     test_options.command_interval_frames = args->multiplayer.test_command_interval;
     test_options.desync_after_seconds = args->multiplayer.test_desync_after_seconds;
+    test_options.drop_after_seconds = args->multiplayer.test_drop_after_seconds;
+    test_options.talk = args->multiplayer.test_talk;
     test_options.dump_dir = args->multiplayer.test_dump_dir;
     test_options.dump_from_tick = args->multiplayer.test_dump_from_tick;
     test_options.dump_count = args->multiplayer.test_dump_count;

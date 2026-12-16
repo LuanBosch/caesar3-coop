@@ -1,5 +1,7 @@
 #include "warehouse.h"
 
+#include "multiplayer/players.h"
+
 #include "building/barracks.h"
 #include "building/count.h"
 #include "building/granary.h"
@@ -363,6 +365,8 @@ int building_warehouse_add_import(building *warehouse, int resource, int amount,
     }
     int price = trade_price_buy(resource, trader_type);
     city_finance_process_import(price * added_amount);
+    // Co-op: the owner of the warehouse pays for what it buys
+    multiplayer_players_earmark_for_owner(warehouse, -price * added_amount);
     return 1;
 }
 
@@ -398,7 +402,10 @@ int building_warehouse_remove_export(building *warehouse, int resource, int amou
     }
     int removed_amount = building_warehouse_try_remove_resource(warehouse, resource, amount);
     int price = trade_price_sell(resource, trader_type);
+    int treasury_before = city_finance_treasury();
     city_finance_process_export(price * removed_amount);
+    // Co-op: the owner of the warehouse gets what it sells
+    multiplayer_players_earmark_for_owner(warehouse, city_finance_treasury() - treasury_before);
     return removed_amount;
 }
 

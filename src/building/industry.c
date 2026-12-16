@@ -1,5 +1,7 @@
 #include "industry.h"
 
+#include "multiplayer/players.h"
+
 #include "building/count.h"
 #include "building/image.h"
 #include "building/list.h"
@@ -183,6 +185,7 @@ static void update_city_mint_production(int new_day)
                 return;
             }
             city_finance_process_sundry(DENARII_COST_PER_GOLD);
+            multiplayer_players_earmark_for_owner(b, -DENARII_COST_PER_GOLD);
         }
         b->data.industry.progress += b->num_workers;
 
@@ -212,6 +215,8 @@ static void update_city_mint_production(int new_day)
         }
         city_data.emperor.personal_savings += minted_personal_funds;
         city_finance_treasury_add_miscellaneous(DENARII_MINTED_PER_PRODUCTION - minted_personal_funds);
+        // Co-op: what a mint makes belongs to its owner
+        multiplayer_players_earmark_for_owner(b, DENARII_MINTED_PER_PRODUCTION - minted_personal_funds);
         if (b->resources[RESOURCE_GOLD] >= BUILDING_INDUSTRY_CITY_MINT_GOLD_PER_COIN) {
             b->resources[RESOURCE_GOLD] -= BUILDING_INDUSTRY_CITY_MINT_GOLD_PER_COIN;
             b->data.industry.has_raw_materials = 1;

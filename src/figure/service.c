@@ -1,5 +1,7 @@
 #include "service.h"
 
+#include "multiplayer/players.h"
+
 #include "building/building.h"
 #include "building/distribution.h"
 #include "building/monument.h"
@@ -269,6 +271,8 @@ static void tourist_spend(building *b, figure *f)
         f->tourist.tourist_money_spent += amount;
         b->tourism_income_this_year += amount;
         city_finance_treasury_add_miscellaneous(amount);
+        // Co-op: what a tourist spends goes to the owner of the place
+        multiplayer_players_earmark_for_owner(b, amount);
     }
 }
 

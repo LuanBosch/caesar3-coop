@@ -1,10 +1,13 @@
 #include "command.h"
 
+#include "building/count.h"
+#include "building/type.h"
 #include "city/finance.h"
 #include "city/resource.h"
 #include "core/log.h"
 #include "core/string.h"
 #include "core/time.h"
+#include "multiplayer/feed.h"
 #include "figuretype/animal.h"
 #include "game/orientation.h"
 #include "graphics/window.h"
@@ -99,8 +102,17 @@ static void execute_build(const multiplayer_command *command)
     // Whether a monument can be built depends on a list of resources that is otherwise only refreshed
     // by windows a player opens. Every computer has to reach the same answer, so it is refreshed here.
     city_resource_determine_available(1);
+    int by_another_player = multiplayer_session_is_active() && command->player != multiplayer_session_local_player();
+    int is_building = order.type != BUILDING_CLEAR_LAND && order.type != BUILDING_REPAIR_LAND;
+    int before = by_another_player && is_building ? building_count_total(order.type) : 0;
     if (building_construction_execute_order(&order, command->player == multiplayer_session_local_player())) {
         builds_completed++;
+        if (by_another_player && is_building) {
+            // The other players read what this one built. Roads, walls and the like are no buildings
+            // that can be counted: for those the line only names them.
+            int made = building_count_total(order.type) - before;
+            multiplayer_feed_note_built(command->player, order.type, made > 0 ? made : 0);
+        }
     }
     widget_minimap_invalidate();
 }

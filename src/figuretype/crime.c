@@ -1,5 +1,7 @@
 #include "crime.h"
 
+#include "multiplayer/players.h"
+
 #include "assets/assets.h"
 #include "building/building.h"
 #include "building/destruction.h"
@@ -117,6 +119,10 @@ static void figure_crime_steal_money(figure *f)
     city_message_post_with_popup_delay(MESSAGE_CAT_THEFT, MESSAGE_THEFT, money_stolen, f->grid_offset);
     city_warning_show(WARNING_THEFT, NEW_WARNING_SLOT);
     city_finance_process_stolen(money_stolen);
+    // Co-op: the thief robs the player whose forum or senate it is
+    if (f->destination_building_id > 0 && f->destination_building_id < building_count()) {
+        multiplayer_players_earmark_for_owner(building_get(f->destination_building_id), -money_stolen);
+    }
 }
 
 static void generate_striker(building *b)

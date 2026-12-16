@@ -40,6 +40,7 @@
 #include "map/terrain.h"
 #include "multiplayer/session.h"
 #include "multiplayer/call.h"
+#include "window/multiplayer_chat.h"
 #include "scenario/allowed_building.h"
 #include "scenario/criteria.h"
 #include "scenario/custom_variable.h"
@@ -304,6 +305,7 @@ static void draw_foreground(void)
             draw_paused_banner();
         }
     }
+    widget_multiplayer_feed_draw();
     widget_city_draw_construction_cost_and_size();
     if (window_is(WINDOW_CITY)) {
         city_message_process_queue();
@@ -324,6 +326,7 @@ static void draw_foreground_military(void)
     if (!mouse_get()->is_touch || sidebar_extra_is_information_displayed(SIDEBAR_EXTRA_DISPLAY_GAME_SPEED)) {
         draw_paused_banner();
     }
+    widget_multiplayer_feed_draw();
 }
 
 static void exit_military_command(void)
@@ -740,6 +743,20 @@ static void set_construction_building_type(building_type type, int rotation)
 
 static void handle_hotkeys(const hotkeys *h)
 {
+    if (multiplayer_session_is_active()) {
+        // Enter opens the line for a chat message, M shows the others the place under the mouse,
+        // G goes to the place of the newest marker or alarm
+        if (h->enter_pressed) {
+            window_multiplayer_chat_show();
+            return;
+        }
+        if (h->coop_mark_place && widget_city_current_grid_offset() > 0) {
+            multiplayer_session_mark_place(widget_city_current_grid_offset());
+        }
+        if (h->coop_go_to_place) {
+            window_multiplayer_chat_go_to_newest_place();
+        }
+    }
     if (h->toggle_pause) {
         toggle_pause();
     }

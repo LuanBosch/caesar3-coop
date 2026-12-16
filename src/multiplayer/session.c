@@ -35,15 +35,18 @@
 #include "building/house_population.h"
 #include "city/emperor.h"
 #include "input/mouse.h"
+#include "map/grid.h"
 #include "multiplayer/call.h"
 #include "multiplayer/checksum.h"
 #include "multiplayer/extra_state.h"
+#include "multiplayer/feed.h"
 #include "multiplayer/players.h"
 #include "multiplayer/socket.h"
 #include "sound/music.h"
 #include "translation/translation.h"
 #include "widget/minimap.h"
 #include "window/building_info.h"
+#include "window/multiplayer_chat.h"
 #include "window/multiplayer_players.h"
 #include "graphics/screenshot.h"
 #include "building/properties.h"
@@ -61,11 +64,11 @@
 #include <time.h>
 
 #define PROTOCOL_MAGIC 0x43334d50u // "C3MP"
-#define PROTOCOL_VERSION 3
+#define PROTOCOL_VERSION 4
 // The name of this version of the co-op game. Two copies only play together when they carry the same name,
 // whatever computer they were built for (Windows, Mac). Give it a new name with every change that the
-// other copies must have too. This one is the name the first shared Windows build gave itself.
-#define COOP_VERSION "4.0.0.1591-242a09094-dirty coop Dec 15 2026 19:01:21"
+// other copies must have too. "coop 3" came with release 3: money per player, lending legions, chat.
+#define COOP_VERSION "coop 3"
 
 #define CHECKSUM_INTERVAL 50       // ticks: once per game day
 #define ADVISOR_REFRESH_INTERVAL 50 // ticks: one game day
@@ -85,6 +88,16 @@
 #define WAITING_NOTICE_INTERVAL_MS 8000
 #define REJECT_LINGER_MS 1500
 #define MAX_CLOSING_CONNECTIONS 8
+#define CLIENT_ADDRESS_MAX 128
+// A player whose connection dropped tries to get back in by itself for this long
+#define REJOIN_GIVE_UP_MS 600000
+#define REJOIN_FIRST_TRY_MS 1500
+#define REJOIN_TRY_INTERVAL_MS 4000
+#define REJOIN_CONNECT_TIMEOUT_MS 1200
+// A host that says nothing at all for this long is gone, even if the connection still looks open
+#define HOST_GONE_MS 20000
+#define TALK_WINDOW_MS 5000
+#define TALK_MAX_IN_WINDOW 8
 
 enum {
     MSG_HELLO = 1,           // client to host: who am I, which version do I run
@@ -97,7 +110,8 @@ enum {
     MSG_CHECKSUM = 8,        // client to host: checksum of my city at a tick
     MSG_HOST_AWAY = 9,       // host to client: the host left the city, wait for the next one
     MSG_MISSION_OVER = 10,   // both ways: on this computer the mission ended at this tick
-    MSG_CONTROL = 11         // client to host: the local player paused, unpaused or changed the game speed
+    MSG_CONTROL = 11,        // client to host: the local player paused, unpaused or changed the game speed
+    MSG_TALK = 12            // both ways: a chat line or a "look here" marker, see multiplayer/feed.h
 };
 
 enum {
@@ -110,7 +124,8 @@ enum {
     WAITING_FOR_NOTHING = 0,
     WAITING_MISSION_WON = 1,
     WAITING_MISSION_LOST = 2,
-    WAITING_HOST_AWAY = 3
+    WAITING_HOST_AWAY = 3,
+    WAITING_TO_REJOIN = 4
 };
 
 enum {
@@ -142,6 +157,8 @@ typedef struct {
     uint32_t mission_over_tick;   // ...since this tick
     int num_pending;
     checksum_report pending[MAX_PENDING_REPORTS];
+    time_millis talk_window_at;   // chat lines and markers are counted per stretch of time...
+    int talk_in_window;           // ...so that nobody can drown the others in them
 } peer;
 
 typedef struct {
@@ -284,12 +301,20 @@ static struct {
         int control_valid;
         time_millis control_sent_at;
         time_millis last_message_at;
+        char address[CLIENT_ADDRESS_MAX]; // where the host is, for joining again when the connection drops
+        int port;
+        int rejoining;                    // the connection dropped: trying to get back in
+        time_millis rejoin_since;
+        time_millis rejoin_next_try;
     } client;
     struct {
         multiplayer_session_test_options options;
         FILE *log;
         int frames;
         int desync_done;
+        int drop_done;
+        int lends_sent;
+        int lines_said;
         int dumps_written;
         int windows_closed;
         int builds_sent;
@@ -492,6 +517,9 @@ static void show_waiting_notice(time_millis now)
             break;
         case WAITING_HOST_AWAY:
             show_city_notice("The host has left this city. Waiting for the host to open a city.");
+            break;
+        case WAITING_TO_REJOIN:
+            show_city_notice("The connection to the host was lost. Trying to rejoin...");
             break;
         default:
             break;
@@ -798,6 +826,7 @@ static int is_window_over_city(void)
         case WINDOW_CUSTOM_MESSAGE:
         case WINDOW_TEXT_INPUT:
         case WINDOW_MULTIPLAYER_PLAYERS:
+        case WINDOW_MULTIPLAYER_CHAT:
             return 1;
         default:
             return 0;
@@ -1149,12 +1178,93 @@ static void host_handle_hello(int player, byte_reader *reader)
         memset(p, 0, sizeof(peer));
         return;
     }
+    // A player whose connection dropped joins again while the host may still think the old connection is
+    // alive. The new one takes its place, so that the player gets the same seat and the same money back.
+    int rejoined = 0;
+    for (int i = 1; i < MULTIPLAYER_MAX_PLAYERS; i++) {
+        peer *other = &data.host.peers[i];
+        if (i != player && other->state >= PEER_JOINING && strcmp(other->name, p->name) == 0) {
+            session_log("%s joined again: the old connection is closed", p->name);
+            multiplayer_socket_close(other->connection);
+            int had_seat = other->state == PEER_ACTIVE;
+            memset(other, 0, sizeof(peer));
+            if (had_seat && data.have_state) {
+                multiplayer_call(MP_CALL_PLAYER_LEFT, 1, i);
+            }
+            rejoined = 1;
+        }
+    }
     uint8_t payload = (uint8_t) player;
     multiplayer_socket_send(p->connection, MSG_WELCOME, &payload, 1);
     p->state = PEER_JOINING;
     data.host.resync_needed = 1;
     session_log("%s joined as player %d", p->name, player);
-    show_city_notice("%s has joined the co-op game", p->name);
+    show_city_notice(rejoined ? "%s is back in the co-op game" : "%s has joined the co-op game", p->name);
+}
+
+// --- chat lines and markers ---
+
+static int talk_is_valid(int kind, int grid_offset)
+{
+    if (kind == MULTIPLAYER_FEED_CHAT) {
+        return 1;
+    }
+    return kind == MULTIPLAYER_FEED_MARKER && grid_offset > 0 && map_grid_is_valid_offset(grid_offset);
+}
+
+static void talk_to_feed(int player, int kind, int grid_offset, char *text)
+{
+    make_plain_text(text);
+    if (kind == MULTIPLAYER_FEED_MARKER) {
+        multiplayer_feed_add(MULTIPLAYER_FEED_MARKER, player, grid_offset, translation_for(TR_MULTIPLAYER_FEED_MARKER));
+    } else if (*text) {
+        multiplayer_feed_add(MULTIPLAYER_FEED_CHAT, player, 0, string_from_ascii(text));
+    }
+}
+
+static void host_pass_on_talk(int from_player, int kind, int grid_offset, const char *text)
+{
+    static byte_writer writer;
+    for (int i = 1; i < MULTIPLAYER_MAX_PLAYERS; i++) {
+        peer *p = &data.host.peers[i];
+        if (i == from_player || p->state < PEER_JOINING) {
+            continue;
+        }
+        write_u8(&writer, (uint32_t) from_player);
+        write_u8(&writer, (uint32_t) kind);
+        write_u32(&writer, (uint32_t) grid_offset);
+        write_text(&writer, text);
+        send_writer(p->connection, MSG_TALK, &writer);
+    }
+}
+
+static void say_or_mark(int kind, int grid_offset, const char *words)
+{
+    if (data.role == MULTIPLAYER_ROLE_NONE || !talk_is_valid(kind, grid_offset)) {
+        return;
+    }
+    char text[MULTIPLAYER_FEED_TEXT_MAX];
+    snprintf(text, sizeof(text), "%s", words ? words : "");
+    talk_to_feed(data.local_player, kind, grid_offset, text);
+    if (data.role == MULTIPLAYER_ROLE_HOST) {
+        host_pass_on_talk(0, kind, grid_offset, text);
+    } else {
+        static byte_writer writer;
+        write_u8(&writer, (uint32_t) kind);
+        write_u32(&writer, (uint32_t) grid_offset);
+        write_text(&writer, text);
+        send_writer(data.client.connection, MSG_TALK, &writer);
+    }
+}
+
+void multiplayer_session_say(const uint8_t *text)
+{
+    say_or_mark(MULTIPLAYER_FEED_CHAT, 0, (const char *) text);
+}
+
+void multiplayer_session_mark_place(int grid_offset)
+{
+    say_or_mark(MULTIPLAYER_FEED_MARKER, grid_offset, "");
 }
 
 static void host_handle_messages(int player)
@@ -1205,6 +1315,24 @@ static void host_handle_messages(int player)
                     p->mission_over_reported = 1;
                     p->mission_over_tick = tick;
                 }
+                break;
+            }
+            case MSG_TALK: {
+                int kind = (int) read_u8(&reader);
+                int grid_offset = (int) read_u32(&reader);
+                char text[MULTIPLAYER_FEED_TEXT_MAX];
+                read_text(&reader, text, sizeof(text));
+                time_millis now = time_get_millis();
+                if (now - p->talk_window_at > TALK_WINDOW_MS) {
+                    p->talk_window_at = now;
+                    p->talk_in_window = 0;
+                }
+                if (reader.failed || p->state < PEER_JOINING || !talk_is_valid(kind, grid_offset) ||
+                    ++p->talk_in_window > TALK_MAX_IN_WINDOW) {
+                    break;
+                }
+                talk_to_feed(player, kind, grid_offset, text);
+                host_pass_on_talk(player, kind, grid_offset, text);
                 break;
             }
             case MSG_CONTROL: {
@@ -1645,6 +1773,18 @@ static void client_handle_messages(void)
             case MSG_SNAPSHOT:
                 client_handle_snapshot(&reader);
                 break;
+            case MSG_TALK: {
+                int player = (int) read_u8(&reader);
+                int kind = (int) read_u8(&reader);
+                int grid_offset = (int) read_u32(&reader);
+                char text[MULTIPLAYER_FEED_TEXT_MAX];
+                read_text(&reader, text, sizeof(text));
+                if (!reader.failed && player >= 0 && player < MULTIPLAYER_MAX_PLAYERS &&
+                    talk_is_valid(kind, grid_offset)) {
+                    talk_to_feed(player, kind, grid_offset, text);
+                }
+                break;
+            }
             case MSG_COMMAND: {
                 uint32_t exec_tick = read_u32(&reader);
                 int player = (int) read_u8(&reader);
@@ -1719,8 +1859,74 @@ static void client_send_control_changes(time_millis now)
     }
 }
 
+static void client_send_hello(void)
+{
+    static byte_writer writer;
+    write_u32(&writer, PROTOCOL_MAGIC);
+    write_u16(&writer, PROTOCOL_VERSION);
+    write_text(&writer, build_version());
+    write_text(&writer, data.player_name);
+    send_writer(data.client.connection, MSG_HELLO, &writer);
+}
+
+// The connection dropped in the middle of a game. The city stays on screen, standing still, while this
+// computer keeps trying to reach the host again. Getting back in works like joining: the host sends its city.
+static void client_start_rejoining(time_millis now)
+{
+    session_log("the connection to the host was lost: trying to rejoin");
+    multiplayer_socket_close(data.client.connection);
+    data.client.connection = 0;
+    data.client.welcomed = 0;
+    data.client.control_valid = 0;
+    data.client.rejoining = 1;
+    data.client.rejoin_since = now;
+    data.client.rejoin_next_try = now + REJOIN_FIRST_TRY_MS;
+    queue_clear();
+    set_waiting_reason(WAITING_TO_REJOIN);
+}
+
+static void client_try_to_rejoin(time_millis now)
+{
+    if (now - data.client.rejoin_since > REJOIN_GIVE_UP_MS) {
+        client_leave("the connection to the host was lost", 1);
+        return;
+    }
+    show_waiting_notice(now);
+    if (now < data.client.rejoin_next_try) {
+        return;
+    }
+    multiplayer_connection *connection = multiplayer_socket_connect(data.client.address, data.client.port,
+        REJOIN_CONNECT_TIMEOUT_MS);
+    if (!connection) {
+        data.client.rejoin_next_try = time_get_millis() + REJOIN_TRY_INTERVAL_MS;
+        return;
+    }
+    data.client.connection = connection;
+    data.client.rejoining = 0;
+    data.client.last_message_at = time_get_millis();
+    client_send_hello();
+    session_log("reached the host again, waiting for its city");
+    // The line about rejoining stays until the host's city has arrived
+}
+
+void multiplayer_session_stop_rejoining(void)
+{
+    if (data.role == MULTIPLAYER_ROLE_CLIENT && data.client.rejoining) {
+        client_leave("the connection to the host was lost", 0);
+    }
+}
+
+int multiplayer_session_is_rejoining(void)
+{
+    return data.role == MULTIPLAYER_ROLE_CLIENT && data.client.rejoining;
+}
+
 static void client_update(time_millis now)
 {
+    if (data.client.rejoining) {
+        client_try_to_rejoin(now);
+        return;
+    }
     // First what the player at this computer did since the last frame, then what the host says:
     // the other way round the host's pause and speed would wipe out the player's change
     client_send_control_changes(now);
@@ -1731,8 +1937,24 @@ static void client_update(time_millis now)
     if (data.role != MULTIPLAYER_ROLE_CLIENT) {
         return;
     }
+    if (open && data.client.welcomed && data.client.last_message_at &&
+        now - data.client.last_message_at > HOST_GONE_MS) {
+        // A cable that was pulled or a Wi-Fi that went away leaves the connection looking open
+        open = 0;
+    }
+    if (open && data.test.options.drop_after_seconds > 0 && !data.test.drop_done && data.have_state &&
+        now - data.started_at > (time_millis) data.test.options.drop_after_seconds * 1000) {
+        // Test: this player's connection breaks now
+        data.test.drop_done = 1;
+        log_info("Multiplayer:", "TEST: dropping the connection to the host", 0);
+        open = 0;
+    }
     if (!open) {
-        client_leave("the connection to the host was lost", 1);
+        if (data.client.welcomed && data.have_state) {
+            client_start_rejoining(now);
+        } else {
+            client_leave("the connection to the host was lost", 1);
+        }
         return;
     }
     if (data.have_state && !data.pending_snapshot.data &&
@@ -2035,6 +2257,37 @@ static uint32_t test_random(void)
     return x;
 }
 
+// Now and then a test player lends one of their legions to somebody or takes it back, and says something
+static void test_lend_and_talk(void)
+{
+    if (test_random() % 12 == 0) {
+        // One of the legions of this player, starting the search at a different place every time
+        int count = formation_count();
+        int start = count > 1 ? 1 + (int) (test_random() % (uint32_t) (count - 1)) : 1;
+        for (int step = 0; step < count - 1; step++) {
+            int id = 1 + (start - 1 + step) % (count - 1);
+            const formation *m = formation_get(id);
+            if (m->in_use && m->is_legion && multiplayer_players_owner_of_legion(m) == data.local_player) {
+                int to_player = (int) (test_random() % (MULTIPLAYER_SEATS + 1)) - 1;
+                multiplayer_call(MP_CALL_LEGION_LEND, 2, id, to_player);
+                data.test.lends_sent++;
+                break;
+            }
+        }
+    }
+    if (data.test.options.talk && test_random() % 20 == 0) {
+        char words[60];
+        snprintf(words, sizeof(words), "test line %d from %s", ++data.test.lines_said, data.player_name);
+        multiplayer_session_say(string_from_ascii(words));
+        if (building_count() > 1) {
+            building *b = building_get(1 + (int) (test_random() % (uint32_t) (building_count() - 1)));
+            if (b->state == BUILDING_STATE_IN_USE && b->grid_offset > 0) {
+                multiplayer_session_mark_place(b->grid_offset);
+            }
+        }
+    }
+}
+
 static void test_build_something(void)
 {
     static const building_type types[] = {
@@ -2170,13 +2423,45 @@ static void test_shots_step(void)
     if (!started) {
         started = now ? now : 1;
     }
-    if (stage >= 10 || now - started < (time_millis) (12000 + stage * 2000)) {
+    // A mouse that rests on the edge of the window would scroll the map away under the pictures
+    mouse_set_position(screen_width() / 2, screen_height() / 2);
+    if (stage >= 16 || now - started < (time_millis) (12000 + stage * 2000)) {
         return;
     }
     building *b;
     switch (stage) {
         case 0:
             window_multiplayer_players_show();
+            break;
+        case 8:
+            // The plain map with the colours of the towns, a chat line and a marker
+            window_city_show();
+            b = test_building_for_shot(1, 0);
+            if (b) {
+                city_view_go_to_grid_offset(b->grid_offset);
+                multiplayer_session_mark_place(b->grid_offset);
+                // And what an attack looks like in the log and on the map, a few tiles further on
+                multiplayer_feed_note_enemies(b->grid_offset + 6);
+            }
+            multiplayer_session_say(string_from_ascii("Hello! Can you send me some wheat?"));
+            break;
+        case 10:
+            window_multiplayer_chat_show();
+            break;
+        case 12:
+            window_city_show();
+            break;
+        case 14:
+            // The window of a legion of this player, with the sign for lending it
+            for (int i = 1; i < formation_count(); i++) {
+                const formation *m = formation_get(i);
+                if (m->in_use && m->is_legion && multiplayer_players_owner_of_legion(m) == data.local_player) {
+                    session_log("TEST: picture of the window of own legion %d", i);
+                    city_view_go_to_grid_offset(map_grid_offset(m->x_home, m->y_home));
+                    window_building_info_show(map_grid_offset(m->x_home, m->y_home));
+                    break;
+                }
+            }
             break;
         case 2:
             window_city_show();
@@ -2206,6 +2491,9 @@ static void test_shots_step(void)
         case 3:
         case 5:
         case 7:
+        case 9:
+        case 11:
+        case 15:
             graphics_save_screenshot(SCREENSHOT_DISPLAY);
             break;
         default:
@@ -2571,6 +2859,7 @@ static void run_test_hooks(time_millis now)
             }
         } else {
             test_build_something();
+            test_lend_and_talk();
         }
     }
     if (data.have_state && options->desync_after_seconds > 0 && !data.test.desync_done &&
@@ -2617,6 +2906,13 @@ static void run_test_hooks(time_millis now)
         session_log("TEST: %d times this player was told that something belongs to another player. "
             "Orders that took a building from another player: %d",
             multiplayer_players_num_refusals(), data.test.owner_rule_broken);
+        int own_in, own_out, shared_in, shared_out;
+        multiplayer_players_get_test_totals(&own_in, &own_out, &shared_in, &shared_out);
+        session_log("TEST: money in ticks: single players earned %d and paid %d, shared by all: earned %d, paid %d",
+            own_in, own_out, shared_in, shared_out);
+        session_log("TEST: sent %d lend orders, %d legions are lent now. Said %d lines, the log here holds %d lines",
+            data.test.lends_sent, multiplayer_players_num_lent_legions(), data.test.lines_said,
+            multiplayer_feed_num_lines());
         data.test.options.exit_after_seconds = 0;
         system_exit();
     }
@@ -2643,6 +2939,7 @@ static void start_common(multiplayer_role role, const char *player_name)
     data.num_resyncs = 0;
     data.started_at = time_get_millis();
     waiting_lines.count = 0;
+    multiplayer_feed_clear();
     data.mission_start_save_due = 0;
     data.mission_over = 0;
     set_waiting_reason(WAITING_FOR_NOTHING);
@@ -2678,14 +2975,10 @@ int multiplayer_session_join(const char *address, int port, const char *player_n
     }
     memset(&data.client, 0, sizeof(data.client));
     data.client.connection = connection;
+    snprintf(data.client.address, sizeof(data.client.address), "%s", address);
+    data.client.port = port > 0 ? port : MULTIPLAYER_DEFAULT_PORT;
     start_common(MULTIPLAYER_ROLE_CLIENT, player_name);
-
-    static byte_writer writer;
-    write_u32(&writer, PROTOCOL_MAGIC);
-    write_u16(&writer, PROTOCOL_VERSION);
-    write_text(&writer, build_version());
-    write_text(&writer, data.player_name);
-    send_writer(connection, MSG_HELLO, &writer);
+    client_send_hello();
     session_log("connected to %s, waiting for the host's city", multiplayer_socket_remote_address(connection));
     return 1;
 }

@@ -105,7 +105,8 @@ typedef enum {
     // Co-op multiplayer
     WINDOW_MULTIPLAYER_LOBBY,
     WINDOW_MULTIPLAYER_PLAYERS,
-    WINDOW_MULTIPLAYER_UPDATE
+    WINDOW_MULTIPLAYER_UPDATE,
+    WINDOW_MULTIPLAYER_CHAT
 } window_id;
 
 typedef struct {

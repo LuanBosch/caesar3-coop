@@ -29,6 +29,8 @@ typedef struct {
         int exit_after_seconds;
         int test_command_interval;
         int test_desync_after_seconds;
+        int test_drop_after_seconds;
+        int test_talk;
         const char *test_dump_dir;
         int test_dump_from_tick;
         int test_dump_count;

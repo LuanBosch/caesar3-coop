@@ -12,6 +12,7 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "input/input.h"
+#include "multiplayer/feed.h"
 #include "multiplayer/players.h"
 #include "multiplayer/session.h"
 #include "translation/translation.h"
@@ -38,7 +39,7 @@
 #define GIVE_BUTTON_SPACING 44
 #define ROW_HEIGHT 30
 #define GIVE_HINT_HEIGHT 22
-#define TOWN_HINT_HEIGHT 72
+#define TOWN_HINT_HEIGHT 90
 
 #define CLOSE_BUTTON_WIDTH 160
 #define CLOSE_BUTTON_HEIGHT 24
@@ -151,6 +152,9 @@ static void draw_row(int row)
     const multiplayer_player_info *player = multiplayer_players_get(seat);
     int y = data.rows_y + row * ROW_HEIGHT + 8;
 
+    // The colour this player has on the map and in the co-op log
+    graphics_fill_rect(TEXT_X - 14, y + 1, 10, 10, COLOR_BLACK);
+    graphics_fill_rect(TEXT_X - 13, y + 2, 8, 8, multiplayer_feed_player_color(seat));
     text_draw_ellipsized(string_from_ascii(player->name), TEXT_X, y, NAME_WIDTH, FONT_NORMAL_BLACK, 0);
     if (seat == multiplayer_players_local()) {
         lang_text_draw(CUSTOM_TRANSLATION, TR_MULTIPLAYER_PLAYERS_YOU, TAG_X, y, FONT_NORMAL_BLACK);

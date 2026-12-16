@@ -39,6 +39,7 @@
 #include "map/property.h"
 #include "map/sprite.h"
 #include "map/terrain.h"
+#include "multiplayer/call.h"
 #include "multiplayer/call_buildings.h"
 #include "multiplayer/players.h"
 #include "translation/translation.h"
@@ -1056,8 +1057,73 @@ static void draw_background(void)
 }
 
 // Co-op: whose building or legion this is, in the top right corner
+// The sign next to the owner's sign on the window of a legion: the owner clicks it to lend the legion to
+// another player or to take it back, everybody else reads on it who it is lent to
+static struct {
+    int visible;
+    int clickable;
+    int x, y, width, height;
+    int next_player; // who gets the legion with the next click, -1: nobody, the owner takes it back
+} lend_sign;
+
+static void draw_lend_sign(int right_x, int y)
+{
+    const formation *m = formation_get(context.formation_id);
+    int owner = multiplayer_players_owner_of_legion(m);
+    int lent_to = multiplayer_players_legion_lent_to(m);
+    int is_mine = owner == multiplayer_players_local();
+    if (!is_mine && lent_to < 0) {
+        return;
+    }
+    uint8_t text[120];
+    uint8_t *end;
+    if (lent_to < 0) {
+        end = string_copy(translation_for(TR_MULTIPLAYER_LEGION_LEND), text, 60);
+    } else {
+        end = string_copy(translation_for(TR_MULTIPLAYER_LEGION_LENT_TO), text, 30);
+        *end++ = ' ';
+        end = string_copy(string_from_ascii(multiplayer_players_get(lent_to)->name), end, MULTIPLAYER_SEAT_NAME_MAX);
+        if (is_mine) {
+            *end++ = ' ';
+            end = string_copy(translation_for(TR_MULTIPLAYER_LEGION_LENT_CHANGE), end, 40);
+        }
+    }
+    *end = 0;
+    int blocks = (text_get_width(text, FONT_NORMAL_WHITE) + 24 + BLOCK_SIZE - 1) / BLOCK_SIZE;
+    int x = right_x - BLOCK_SIZE * blocks - 6;
+    label_draw(x, y, blocks, is_mine ? 2 : 1);
+    text_draw_centered(text, x, y + 4, BLOCK_SIZE * blocks, FONT_NORMAL_WHITE, 0);
+    lend_sign.visible = 1;
+    lend_sign.clickable = is_mine;
+    lend_sign.x = x;
+    lend_sign.y = y;
+    lend_sign.width = BLOCK_SIZE * blocks;
+    lend_sign.height = 20;
+    // The next player after the one who has it now, and after the last one: nobody
+    lend_sign.next_player = -1;
+    for (int p = lent_to + 1; p < MULTIPLAYER_SEATS; p++) {
+        if (p != owner && multiplayer_players_get(p)->in_use) {
+            lend_sign.next_player = p;
+            break;
+        }
+    }
+}
+
+static int handle_lend_sign(const mouse *m)
+{
+    if (!lend_sign.visible || !lend_sign.clickable || context.type != BUILDING_INFO_LEGION || !m->left.went_up ||
+        m->x < lend_sign.x || m->x >= lend_sign.x + lend_sign.width ||
+        m->y < lend_sign.y || m->y >= lend_sign.y + lend_sign.height) {
+        return 0;
+    }
+    multiplayer_call(MP_CALL_LEGION_LEND, 2, context.formation_id, lend_sign.next_player);
+    window_invalidate();
+    return 1;
+}
+
 static void draw_owner(void)
 {
+    lend_sign.visible = 0;
     if (!multiplayer_players_enabled() || context.show_special_orders || context.depot_selection != 0) {
         return;
     }
@@ -1093,6 +1159,9 @@ static void draw_owner(void)
     }
     label_draw(x, y, blocks, 1);
     text_draw_centered(text, x, y + 4, BLOCK_SIZE * blocks, FONT_NORMAL_WHITE, 0);
+    if (context.type == BUILDING_INFO_LEGION) {
+        draw_lend_sign(x, y);
+    }
 }
 
 static void draw_foreground(void)
@@ -1333,7 +1402,7 @@ static void handle_input(const mouse *m, const hotkeys *h)
         close_window();
         return;
     }
-    int handled = 0;
+    int handled = handle_lend_sign(m);
     // general buttons
     if (context.terrain_type == TERRAIN_INFO_RUBBLE && context.rubble_building_id) {
         handled |= window_building_handle_rubble_button(m, &context);

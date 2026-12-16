@@ -102,6 +102,31 @@ int multiplayer_players_may_command(const formation *m);
 int multiplayer_players_owner_of_legion(const formation *m);
 
 /**
+ * The player a legion is lent to: that player commands it as well as its owner does.
+ * @return The player, or -1 if the legion is not lent to anybody
+ */
+int multiplayer_players_legion_lent_to(const formation *m);
+
+/**
+ * Carries out the order of a player to lend one of their legions, or to take it back
+ * @param by_player The player who gives the order: it only counts from the owner of the legion
+ * @param formation_id The legion
+ * @param to_player The player who gets to command it, -1 to take it back
+ */
+void multiplayer_players_execute_lend_legion(int by_player, int formation_id, int to_player);
+
+/**
+ * @return How many legions are lent to another player right now, for tests
+ */
+int multiplayer_players_num_lent_legions(void);
+
+/**
+ * Money of the simulation since the program started: what went to or came from single players,
+ * and what all players shared. For tests.
+ */
+void multiplayer_players_get_test_totals(int *own_in, int *own_out, int *shared_in, int *shared_out);
+
+/**
  * Tells the player at this computer that a building or a legion was left alone because it belongs
  * to somebody else. Says nothing while the order of another player is being carried out.
  * @param owner Seat of the owner
@@ -114,6 +139,12 @@ void multiplayer_players_say_not_yours(int owner, int is_legion);
  * Not part of the city: for the tests.
  */
 int multiplayer_players_num_refusals(void);
+
+/**
+ * Whether the map shows the colour of the owner under every building. A setting of this computer only.
+ */
+int multiplayer_players_show_town_colors(void);
+void multiplayer_players_set_show_town_colors(int show);
 
 /**
  * Counts the town of a player
@@ -131,6 +162,32 @@ void multiplayer_players_count_town(int player, int *people, int *buildings);
  * shared. If the player is not in the game, it is shared after all.
  */
 void multiplayer_players_earmark(int player, int amount);
+
+/**
+ * The same for money that a building earned or cost: it goes to the purse of the player who owns it.
+ * Only counts inside a tick of the simulation; what an order of a player costs is settled with that order.
+ * @param b The building, such as the warehouse that sold goods to a trader
+ * @param amount Denarii, negative for a cost
+ */
+void multiplayer_players_earmark_for_owner(building *b, int amount);
+
+/**
+ * Splits an amount of the running tick over the players by the number of people who live in their houses
+ * @param amount Denarii, negative for a cost
+ */
+void multiplayer_players_earmark_by_people(int amount);
+
+/**
+ * Splits the wages of a month over the players by the number of workers in their buildings
+ * @param wages What the city pays this month
+ */
+void multiplayer_players_earmark_wages(int wages);
+
+/**
+ * Interest on debt, for every player on their own debt
+ * @return The interest of all players together, which the city pays this month
+ */
+int multiplayer_players_charge_interest(void);
 
 /**
  * Whether the player who is deciding right now has no money left to spend: the player whose order is

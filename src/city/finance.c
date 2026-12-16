@@ -359,6 +359,8 @@ static void collect_monthly_taxes(void)
 static void pay_monthly_wages(void)
 {
     int wages = city_data.labor.wages * city_data.labor.workers_employed / 10 / 12;
+    // Co-op: every player pays the workers of their own buildings
+    multiplayer_players_earmark_wages(wages);
     city_data.finance.treasury -= wages;
     city_data.finance.wages_so_far += wages;
     city_data.finance.wage_rate_paid_this_year += city_data.labor.wages;
@@ -366,6 +368,13 @@ static void pay_monthly_wages(void)
 
 static void pay_monthly_interest(void)
 {
+    if (multiplayer_players_enabled()) {
+        // Co-op: a player who is in debt pays interest on that debt, whatever the others have
+        int interest = multiplayer_players_charge_interest();
+        city_data.finance.treasury -= interest;
+        city_data.finance.interest_so_far += interest;
+        return;
+    }
     if (city_data.finance.treasury < 0) {
         int interest = calc_adjust_with_percentage(-city_data.finance.treasury, 10) / 12;
         city_data.finance.treasury -= interest;
@@ -391,6 +400,8 @@ static void pay_monthly_building_levies(void)
             b->monthly_levy = building_levies[i].amount;
             int levy = building_get_levy(b);
             levies += levy;
+            // Co-op: the owner of the building pays for its upkeep
+            multiplayer_players_earmark_for_owner(b, -levy);
         }
     }
 
@@ -575,6 +586,8 @@ static void pay_tribute(void)
         }
     }
 
+    // Co-op: Caesar's tribute is split by the number of people in each player's town
+    multiplayer_players_earmark_by_people(-last_year->expenses.tribute);
     city_data.finance.treasury -= last_year->expenses.tribute;
     city_data.finance.this_year.expenses.tribute = 0;
 

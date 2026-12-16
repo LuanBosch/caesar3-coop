@@ -2457,7 +2457,7 @@ static translation_string all_strings[] = {
     {TR_MULTIPLAYER_TOP_MENU_FUNDS_TOOLTIP, "Your own money in this co-op game. Click Co-op to see what the other players have."},
     {TR_MULTIPLAYER_PLAYERS_HEADER_PEOPLE, "People"},
     {TR_MULTIPLAYER_PLAYERS_HEADER_BUILDINGS, "Buildings"},
-    {TR_MULTIPLAYER_PLAYERS_TOWN_HINT, "What you build is yours. Only you can change or demolish it, your legions take their orders from you, and the taxes of your houses go to your money. While a player is away, the others look after that player's town."},
+    {TR_MULTIPLAYER_PLAYERS_TOWN_HINT, "What you build is yours. Only you can change or demolish it, and your legions take their orders from you. The money is yours too: the taxes of your houses, the wages of your workers, what your warehouses buy and sell. While a player is away, the others look after that player's town."},
     {TR_MULTIPLAYER_BUILDING_OWNER, "Owner:"},
     {TR_MULTIPLAYER_UPDATE_TITLE, "New version"},
     {TR_MULTIPLAYER_UPDATE_OFFER, "Version %1 is ready. You have version %2."},
@@ -2476,6 +2476,14 @@ static translation_string all_strings[] = {
     {TR_MULTIPLAYER_UPDATE_BUTTON_AGAIN, "Try again"},
     {TR_MULTIPLAYER_UPDATE_BUTTON_PAGE, "Open download page"},
     {TR_MULTIPLAYER_MAIN_MENU_VERSION, "Co-op version"},
+    {TR_MULTIPLAYER_FEED_BUILT, "built:"},
+    {TR_MULTIPLAYER_FEED_ENEMIES, "Enemies are attacking! Press G to look."},
+    {TR_MULTIPLAYER_FEED_MARKER, "points at a place on the map. Press G to look."},
+    {TR_MULTIPLAYER_FEED_SOMEBODY, "Somebody"},
+    {TR_MULTIPLAYER_FEED_TYPE_HINT, "Enter sends your message to the other players. Esc closes this line."},
+    {TR_MULTIPLAYER_LEGION_LEND, "Lend this legion: click"},
+    {TR_MULTIPLAYER_LEGION_LENT_TO, "Lent to"},
+    {TR_MULTIPLAYER_LEGION_LENT_CHANGE, "(click to change)"},
 };
 
 void translation_english(const translation_string **strings, int *num_strings)

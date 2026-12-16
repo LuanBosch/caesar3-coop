@@ -1,5 +1,7 @@
 #include "granary.h"
 
+#include "multiplayer/players.h"
+
 #include "building/destruction.h"
 #include "building/properties.h"
 #include "building/storage.h"
@@ -83,6 +85,8 @@ int building_granary_add_import(building *granary, int resource, int amount, int
 
     int price = trade_price_buy(resource, trader_type);
     city_finance_process_import(price * amount_added);
+    // Co-op: the owner of the granary pays for what it buys
+    multiplayer_players_earmark_for_owner(granary, -price * amount_added);
     return amount_added;
 }
 
@@ -113,7 +117,10 @@ int building_granary_remove_export(building *granary, int resource, int amount, 
         return 0;
     }
     int price = trade_price_sell(resource, trader_type) * removed;
+    int treasury_before = city_finance_treasury();
     city_finance_process_export(price);
+    // Co-op: the owner of the granary gets what it sells
+    multiplayer_players_earmark_for_owner(granary, city_finance_treasury() - treasury_before);
     return removed;
 }
 

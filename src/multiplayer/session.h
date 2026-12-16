@@ -41,6 +41,8 @@ typedef struct {
     int exit_after_seconds;      /**< Closes the game after this many seconds in a session */
     int command_interval_frames; /**< Issues a harmless command every so many frames */
     int desync_after_seconds;    /**< Corrupts the local city once, to exercise the re-sync */
+    int drop_after_seconds;      /**< Breaks this player's connection to the host once, to exercise rejoining */
+    int talk;                    /**< Sends a chat line and a map marker now and then */
     const char *dump_dir;        /**< Writes the whole city state to sub folders of this folder, see below */
     int dump_from_tick;          /**< First checksum tick to write the city state at */
     int dump_count;              /**< Number of checksum ticks to write the city state at */
@@ -159,5 +161,26 @@ void multiplayer_session_show_pending_notice(void);
  * lines in most windows, so the line waits until the city or the window of a building is showing.
  */
 void multiplayer_session_show_city_notice(const char *text);
+
+/**
+ * Says something to the other players: a chat line that every player sees in the co-op log
+ * @param text The line, plain letters, digits and punctuation
+ */
+void multiplayer_session_say(const uint8_t *text);
+
+/**
+ * Points every player at a place on the map: the tile lights up for a while and the log says who points
+ */
+void multiplayer_session_mark_place(int grid_offset);
+
+/**
+ * @return 1 while this computer lost the connection to the host and is trying to get back into the game
+ */
+int multiplayer_session_is_rejoining(void);
+
+/**
+ * Gives up trying to get back into the game, and leaves it
+ */
+void multiplayer_session_stop_rejoining(void);
 
 #endif // MULTIPLAYER_SESSION_H

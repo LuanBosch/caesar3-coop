@@ -669,6 +669,15 @@ void hotkey_key_pressed(key_type key, key_modifier_type modifiers, int repeat)
     if (key == KEY_TYPE_NONE) {
         return;
     }
+    // Two keys of the co-op game. They are not in the list of hotkeys a player can change, so that
+    // a list saved by an earlier version does not leave them without a key.
+    if (!repeat && modifiers == KEY_MOD_NONE) {
+        if (key == KEY_TYPE_M) {
+            data.hotkey_state.coop_mark_place = 1;
+        } else if (key == KEY_TYPE_G) {
+            data.hotkey_state.coop_go_to_place = 1;
+        }
+    }
     int found_action = 0;
     for (int i = 0; i < data.num_definitions; i++) {
         hotkey_definition *def = &data.definitions[i];

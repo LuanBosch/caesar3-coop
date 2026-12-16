@@ -52,6 +52,7 @@ typedef enum {
     MP_CALL_GIVE_MONEY = 12,                    /**< player who receives it, amount in denarii */
     MP_CALL_PLAYER_LEFT = 13,                   /**< player: sent by the host when a player has gone */
     MP_CALL_PASTE_BUILDING_SETTINGS_UNUSED = 14,
+    MP_CALL_LEGION_LEND = 15,                   /**< formation id, player who may command it too, -1 to take it back */
     MP_CALL_CORE_MAX
 } multiplayer_core_call;
 

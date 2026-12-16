@@ -44,6 +44,9 @@
 #include "map/sprite.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
+#include "multiplayer/feed.h"
+#include "multiplayer/players.h"
+#include "multiplayer/session.h"
 #include "scenario/property.h"
 #include "sound/city.h"
 #include "widget/city/bridge.h"
@@ -1305,6 +1308,64 @@ static void draw_overlay(int x, int y, int grid_offset)
     draw_context.overlay->draw_layer(x, y, draw_context.scale, grid_offset);
 }
 
+// Co-op: the ground under every building carries the colour of the player who owns it, and a tile that
+// a player points at (or where enemies appeared) pulses. Drawn over the footprints and under everything
+// that stands on them. Nothing of this is part of the city: it is only painted.
+static struct {
+    int town_colors;
+    int markers;
+} coop_layer;
+
+static void draw_coop_layer(int x, int y, int grid_offset)
+{
+    if (grid_offset < 0) {
+        return;
+    }
+    color_t color = coop_layer.markers ? multiplayer_feed_marker_color_at(grid_offset) : 0;
+    if (!color && coop_layer.town_colors) {
+        int building_id = map_building_at(grid_offset);
+        if (building_id) {
+            building *b = building_get(building_id);
+            if (b->state != BUILDING_STATE_UNUSED && b->state != BUILDING_STATE_RUBBLE &&
+                multiplayer_players_has_owner(b)) {
+                color = (multiplayer_feed_player_color(multiplayer_players_owner_of(b)) & 0x00ffffff) | 0x60000000;
+            }
+        }
+    }
+    if (color) {
+        image_draw_isometric_footprint(image_group(GROUP_TERRAIN_FLAT_TILE), x, y, color, draw_context.scale);
+    }
+}
+
+static void draw_coop_marker_on_top(int x, int y, int grid_offset)
+{
+    if (grid_offset < 0) {
+        return;
+    }
+    color_t color = multiplayer_feed_marker_color_at(grid_offset);
+    if (color) {
+        // Fainter than on the ground, so that what stands there stays recognisable
+        color = (color & 0x00ffffff) | (((color >> 24) / 2) << 24);
+        image_draw_isometric_footprint(image_group(GROUP_TERRAIN_FLAT_TILE), x, y, color, draw_context.scale);
+    }
+}
+
+static void draw_coop_layer_if_needed(void)
+{
+    if (!multiplayer_session_is_active()) {
+        return;
+    }
+    coop_layer.markers = multiplayer_feed_has_markers();
+    coop_layer.town_colors = multiplayer_players_show_town_colors() && game_state_overlay() == OVERLAY_NONE;
+    if (coop_layer.markers || coop_layer.town_colors) {
+        city_view_foreach_valid_map_tile(draw_coop_layer);
+        if (coop_layer.markers) {
+            // The marker pulses: the map has to be drawn again all the time
+            window_request_refresh();
+        }
+    }
+}
+
 static void draw_connectable_construction_ghost(int x, int y, int grid_offset)
 {
     if (!map_property_is_constructing(grid_offset)) {
@@ -1376,6 +1437,7 @@ void city_draw(int selected_figure_id, pixel_coordinate *figure_coord, const map
     graphics_fill_rect(x, y, width, height, COLOR_BLACK);
     int should_mark_deleting = city_building_ghost_mark_deleting(tile);
     city_view_foreach_valid_map_tile(draw_footprint);
+    draw_coop_layer_if_needed();
     if (!should_mark_deleting) {
         city_view_foreach_valid_map_tile_row(
             draw_top,
@@ -1403,6 +1465,9 @@ void city_draw(int selected_figure_id, pixel_coordinate *figure_coord, const map
         if (draw_context.overlay->draw_layer) {
             city_view_foreach_valid_map_tile(draw_overlay);
         }
+    }
+    if (coop_layer.markers && multiplayer_session_is_active()) {
+        city_view_foreach_valid_map_tile(draw_coop_marker_on_top);
     }
     update_clouds();
     update_weather();

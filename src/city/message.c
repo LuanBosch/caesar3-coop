@@ -1,5 +1,8 @@
 #include "message.h"
 
+#include "multiplayer/feed.h"
+#include "multiplayer/session.h"
+
 #include "city/warning.h"
 #include "core/config.h"
 #include "core/encoding.h"
@@ -196,6 +199,13 @@ void city_message_apply_sound_interval(message_category category)
 
 void city_message_post(int use_popup, int message_type, int param1, int param2)
 {
+    if (multiplayer_session_is_active() && param2 > 0 &&
+        (message_type == MESSAGE_ENEMY_ARMY_ATTACK || message_type == MESSAGE_BARBARIAN_ATTACK ||
+        message_type == MESSAGE_LOCAL_UPRISING || message_type == MESSAGE_LOCAL_UPRISING_MARS ||
+        message_type == MESSAGE_CAESAR_ARMY_ATTACK)) {
+        // Co-op: every player gets the alarm with the place, and can jump there with one key
+        multiplayer_feed_note_enemies(param2);
+    }
     int id = new_message_id();
     if (id < 0) {
         return;

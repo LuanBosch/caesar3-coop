@@ -474,6 +474,7 @@ set(MULTIPLAYER_FILES
     ${PROJECT_SOURCE_DIR}/src/multiplayer/checksum.c
     ${PROJECT_SOURCE_DIR}/src/multiplayer/command.c
     ${PROJECT_SOURCE_DIR}/src/multiplayer/extra_state.c
+    ${PROJECT_SOURCE_DIR}/src/multiplayer/feed.c
     ${PROJECT_SOURCE_DIR}/src/multiplayer/players.c
     ${PROJECT_SOURCE_DIR}/src/multiplayer/session.c
     ${PROJECT_SOURCE_DIR}/src/multiplayer/socket.c
@@ -760,6 +761,7 @@ set(WINDOW_FILES
     ${PROJECT_SOURCE_DIR}/src/window/mission_list.c
     ${PROJECT_SOURCE_DIR}/src/window/mission_selection.c
     ${PROJECT_SOURCE_DIR}/src/window/multiplayer_lobby.c
+    ${PROJECT_SOURCE_DIR}/src/window/multiplayer_chat.c
     ${PROJECT_SOURCE_DIR}/src/window/multiplayer_players.c
     ${PROJECT_SOURCE_DIR}/src/window/multiplayer_update.c
     ${PROJECT_SOURCE_DIR}/src/window/numeric_input.c

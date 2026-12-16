@@ -41,6 +41,8 @@ typedef struct {
     int show_empire_map;
     int show_messages;
     int mothball_toggle;
+    int coop_mark_place;   // co-op: show the other players the place under the mouse
+    int coop_go_to_place;  // co-op: move the map to the newest marker or alarm
     int storage_order;
     int delete_empire_object;
     int build_menu_index_num;
