@@ -151,14 +151,18 @@ static struct {
 };
 
 // Co-op: every player has a workforce of their own. The people of a player's houses work in that player's
-// buildings and nowhere else, and each player sets their own priorities. The figures of the whole map stay
-// in city_data.labor, as the sum of the towns, for everything that still looks at the map as one city.
+// buildings first, and each player sets their own priorities. Those a town has no work for work in the
+// buildings of the towns that are short of workers (MULTIPLAYER_SHARED_WORKERS). The figures of the whole
+// map stay in city_data.labor, as the sum of the towns, for everything that still looks at the map as one
+// city. A town's figures are about its own people: where they work, at home or for an ally, they have work.
 typedef struct {
     int workers_available;
     int workers_needed; // workers that are missing
     int workers_employed;
     int workers_unemployed;
     int unemployment_percentage;
+    int workers_lent;     // of its people, how many work for other towns
+    int workers_borrowed; // how many people of other towns work here
     labor_category_data categories[10]; // the priority in here is the one the player chose
 } town_labor;
 
@@ -578,6 +582,15 @@ void city_labor_get_town_figures(int town, int *available, int *employed, int *m
     }
 }
 
+void city_labor_get_town_lending(int town, int *lent, int *borrowed)
+{
+    *lent = *borrowed = 0;
+    if (town >= 0 && town < MULTIPLAYER_SEATS && multiplayer_players_enabled()) {
+        *lent = towns[town].workers_lent;
+        *borrowed = towns[town].workers_borrowed;
+    }
+}
+
 void city_labor_forget_town_priorities(void)
 {
     priorities_loaded = 0;
@@ -762,13 +775,76 @@ static void split_workers_over_towns(int *available)
     }
 }
 
+// Splits an amount over the towns by their shares, in whole workers. What rounding leaves over goes one
+// by one to the towns in order of their seats, so that every computer hands out the same.
+static void split_by_shares(int amount, const int *shares, int *parts)
+{
+    int all_shares = 0;
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        parts[town] = 0;
+        all_shares += shares[town];
+    }
+    if (amount <= 0 || all_shares <= 0) {
+        return;
+    }
+    if (amount > all_shares) {
+        amount = all_shares;
+    }
+    int handed_out = 0;
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        parts[town] = (int) ((int64_t) amount * shares[town] / all_shares);
+        handed_out += parts[town];
+    }
+    for (int town = 0; handed_out < amount; town = (town + 1) % MULTIPLAYER_SEATS) {
+        if (parts[town] < shares[town]) {
+            parts[town]++;
+            handed_out++;
+        }
+    }
+}
+
+// Workers a town has no work for go to work for the towns that have too few: each town that is short
+// gets its part of them by how many it is short, each town with spare workers gives by how many it has spare.
+static void lend_spare_workers(const int *own, int *lent, int *borrowed)
+{
+    int spare[MULTIPLAYER_SEATS];
+    int missing[MULTIPLAYER_SEATS];
+    int all_spare = 0;
+    int all_missing = 0;
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        town_in_progress = town;
+        calculate_workers_needed_per_category();
+        int needed = 0;
+        for (int c = 0; c < LABOR_CATEGORY_MAX; c++) {
+            needed += city_data.labor.categories[c].workers_needed;
+        }
+        spare[town] = own[town] > needed ? own[town] - needed : 0;
+        missing[town] = needed > own[town] ? needed - own[town] : 0;
+        all_spare += spare[town];
+        all_missing += missing[town];
+    }
+    town_in_progress = -1;
+    int moving = all_spare < all_missing ? all_spare : all_missing;
+    split_by_shares(moving, spare, lent);
+    split_by_shares(moving, missing, borrowed);
+}
+
 // Hands out the workers town by town with the code of a game for one, which reads and writes
 // city_data.labor: for the length of a town's turn that holds the town's figures, afterwards the sums.
 static void hand_out_workers_per_town(void)
 {
     make_sure_towns_have_priorities();
+    int own[MULTIPLAYER_SEATS];
     int available[MULTIPLAYER_SEATS];
-    split_workers_over_towns(available);
+    int lent[MULTIPLAYER_SEATS] = { 0 };
+    int borrowed[MULTIPLAYER_SEATS] = { 0 };
+    split_workers_over_towns(own);
+    if (MULTIPLAYER_SHARED_WORKERS) {
+        lend_spare_workers(own, lent, borrowed);
+    }
+    for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
+        available[town] = own[town] - lent[town] + borrowed[town];
+    }
 
     int all_available = city_data.labor.workers_available;
     int city_priorities[LABOR_CATEGORY_MAX];
@@ -789,12 +865,17 @@ static void hand_out_workers_per_town(void)
         allocate_workers_to_categories();
         allocate_workers_to_buildings();
 
+        // The town's figures are about its own people. Those who work for an ally have work; those an
+        // ally lends work here and are counted in their own town.
         town_labor *result = &towns[town];
-        result->workers_available = available[town];
+        int at_work_here = city_data.labor.workers_employed;
+        result->workers_available = own[town];
         result->workers_needed = city_data.labor.workers_needed;
-        result->workers_employed = city_data.labor.workers_employed;
-        result->workers_unemployed = city_data.labor.workers_unemployed;
-        result->unemployment_percentage = city_data.labor.unemployment_percentage;
+        result->workers_employed = at_work_here - borrowed[town] + lent[town];
+        result->workers_unemployed = own[town] - result->workers_employed;
+        result->unemployment_percentage = calc_percentage(result->workers_unemployed, own[town]);
+        result->workers_lent = lent[town];
+        result->workers_borrowed = borrowed[town];
         for (int c = 0; c < LABOR_CATEGORY_MAX; c++) {
             result->categories[c] = city_data.labor.categories[c];
             sums[c].workers_needed += result->categories[c].workers_needed;
@@ -802,7 +883,7 @@ static void hand_out_workers_per_town(void)
             sums[c].buildings += result->categories[c].buildings;
             sums[c].total_houses_covered += result->categories[c].total_houses_covered;
         }
-        employed += result->workers_employed;
+        employed += at_work_here;
         missing += result->workers_needed;
     }
     town_in_progress = -1;

@@ -79,7 +79,7 @@
 // other copies must have too. "coop 3" came with release 3 (money per player, lending legions, chat),
 // "coop 4" with release 4 (a workforce of their own for every player), "coop 5" with release 5 (own goods),
 // "coop 6" with release 6 (own taxes, wages, mood and migration), "coop 7" with release 7 (own ratings).
-#define COOP_VERSION "coop 7"
+#define COOP_VERSION "coop 11"
 
 #define CHECKSUM_INTERVAL 50       // ticks: once per game day
 #define ADVISOR_REFRESH_INTERVAL 50 // ticks: one game day
@@ -3207,11 +3207,13 @@ static void run_test_hooks(time_millis now)
             "Orders that took a building from another player: %d",
             multiplayer_players_num_refusals(), data.test.owner_rule_broken);
         for (int seat = 0; seat < MULTIPLAYER_SEATS; seat++) {
-            int available, employed, missing;
+            int available, employed, missing, lent, borrowed;
             city_labor_get_town_figures(seat, &available, &employed, &missing);
+            city_labor_get_town_lending(seat, &lent, &borrowed);
             if (available || employed || missing) {
-                session_log("TEST: workforce of town %d: %d workers, %d at work, %d missing", seat, available,
-                    employed, missing);
+                session_log("TEST: workforce of town %d: %d workers, %d at work, %d missing, "
+                    "%d work for other towns, %d of other towns work here", seat, available, employed, missing,
+                    lent, borrowed);
             }
         }
         for (int seat = 0; seat < MULTIPLAYER_SEATS; seat++) {
@@ -3229,9 +3231,10 @@ static void run_test_hooks(time_millis now)
             city_finance_tax_percentage_of_town(-1), city_labor_wages_of_town(-1));
         for (int seat = 0; seat < MULTIPLAYER_SEATS; seat++) {
             if (multiplayer_players_get(seat)->in_use) {
-                session_log("TEST: ratings of town %d: culture %d, prosperity %d, peace %d", seat,
-                    city_rating_culture_of_town(seat), city_rating_prosperity_of_town(seat),
-                    city_rating_peace_of_town(seat));
+                session_log("TEST: ratings of town %d: culture %d (temples cover %d%%, on the whole map %d%%), "
+                    "prosperity %d, peace %d", seat, city_rating_culture_of_town(seat),
+                    city_rating_religion_coverage_of_town(seat), city_rating_religion_coverage_of_town(-1),
+                    city_rating_prosperity_of_town(seat), city_rating_peace_of_town(seat));
             }
         }
         session_log("TEST: ratings of the whole map: culture %d, prosperity %d, peace %d, favor %d",
@@ -3244,6 +3247,11 @@ static void run_test_hooks(time_millis now)
             city_labor_workers_employed(), city_labor_workers_unemployed(), city_labor_workers_needed());
         int own_in, own_out, shared_in, shared_out;
         multiplayer_players_get_test_totals(&own_in, &own_out, &shared_in, &shared_out);
+        {
+            int trade_paid, trade_earned;
+            multiplayer_players_get_trade_split_evenly(&trade_paid, &trade_earned);
+            session_log("TEST: trade split evenly: imports cost %d, exports brought in %d", trade_paid, trade_earned);
+        }
         session_log("TEST: money in ticks: single players earned %d and paid %d, shared by all: earned %d, paid %d",
             own_in, own_out, shared_in, shared_out);
         session_log("TEST: sent %d lend orders, %d legions are lent now. Said %d lines, the log here holds %d lines",

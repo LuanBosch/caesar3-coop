@@ -2,7 +2,8 @@ CAESAR 3 CO-OP
 ==============
 
 Up to four players build on the same map as allies. Each of you runs a town
-of your own, with your own money, people, workers and goods. The goals of
+of your own, with your own money and people. Goods, trade and temples are
+shared, and workers you have no work for work for your allies. The goals of
 the mission count for everybody together, and you defend the map together.
 
 
@@ -91,11 +92,14 @@ HOW CO-OP WORKS
   The window of a building shows who owns it. If you try to change something
   of another player, nothing happens and a line at the top of the screen
   says whose it is.
-- Your own workers: the people who live in your houses work in your
-  buildings, and nowhere else. A building of yours only finds workers when
-  its walkers pass houses of yours, so build your own housing near your
-  own industry. The labour advisor shows your own town, and you set your
-  own priorities there.
+- Workers: the people who live in your houses work in your own buildings
+  first. Those you have no work for go to work for the players who are
+  short of workers, and theirs come to you when you are short. Whoever
+  they work for pays their wages. People who work for an ally have work:
+  they do not count as unemployed in your town. A building finds workers
+  when its walkers pass houses, yours or an ally's. The labour advisor
+  shows your own people, says how many of them work for your allies or how
+  many of theirs work for you, and you set your own priorities there.
 - Your own taxes, wages and mood: you set the tax rate (finance advisor)
   and the wages (labour advisor) of your own town. The mood of your people
   follows from your own taxes, wages, jobs and houses, and it decides
@@ -108,14 +112,20 @@ HOW CO-OP WORKS
   count all towns together. The mission is won with those large figures
   and with the people of all towns together, so you win as a team. Favour
   with Caesar is shared.
-- Your own goods: what your farms and workshops make goes to your own
-  granaries and warehouses, your markets feed your own houses from your
-  own stock, and your docks load and unload for your own warehouses. Goods
-  for Caesar, festivals and games come out of your own storage. The stock
-  figures on your screens are those of your own town.
-- Giving goods to another player: build a cart depot, choose one of your
-  own storage buildings as the source and a storage building of the other
-  player as the destination. Carts never fetch from another player.
+- Shared temples: temples, shrines and oracles are for everybody. For the
+  culture rating of every town all of them on the map count, whoever
+  built them.
+- Shared goods: what is in the granaries and warehouses is for everybody.
+  What a farm or workshop makes goes to any storage with room for it,
+  workshops take their materials from any warehouse, markets fetch from
+  any granary and feed the houses of every player, and docks load and
+  unload for every warehouse. Goods for Caesar, festivals and games come
+  out of any storage. The stock figures on your screens are those of the
+  whole map. A cart depot can move goods between any two storage
+  buildings.
+- Shared trade: what imports cost and what exports bring in is split
+  evenly between the players, and so is the price of opening a trade
+  route. Trade ships use the docks of every player.
 - Your own legions: a legion takes its orders from the player who built its
   fort. You can lend a legion to another player: click the legion, then the
   sign "Lend this legion" on top of its window. Click it again to pass it on
@@ -141,8 +151,8 @@ HOW CO-OP WORKS
 - Money: every player has their own purse, shown at the top of the screen.
   What you build comes out of your own purse, and your town earns and pays
   for itself: the taxes of your houses, the wages of the workers in your
-  buildings, what your warehouses and granaries buy from and sell to
-  traders, the upkeep of your buildings. Caesar's tribute is split by the
+  buildings, the upkeep of your buildings. Trade is split evenly between
+  the players. Caesar's tribute is split by the
   number of people in each town. A player who is in debt pays interest on
   their own debt. Somebody who joins a city for the first time gets an
   equal share of the money of the players who are there.
@@ -152,6 +162,8 @@ HOW CO-OP WORKS
 - Pause and game speed are shared: when one player pauses, the game pauses
   for everybody.
 - Turning the map turns it for everybody.
+- It does not rain in this version. Snow and sandstorms are still there;
+  the settings can switch all weather off.
 - You win or lose the mission together. At the end the host chooses what
   comes next, and everybody follows.
 - There is no undo and there are no cheats in a co-op game.

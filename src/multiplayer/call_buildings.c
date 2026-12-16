@@ -299,13 +299,14 @@ static void depot_set_storage(building *depot, int is_source, int storage_buildi
         *chosen = 0;
         return;
     }
-    // The carts of a depot may bring goods to the storage of another player: that is how towns trade.
-    // Helping oneself to the goods of another player does not work.
+    // With goods that each town keeps to itself, the carts of a depot may bring goods to the storage of
+    // another player (that is how towns trade then), but not help themselves to another player's goods.
+    // With shared goods a depot moves them between any two storage buildings.
     building *storage = building_seen(storage_building_id, storage_type_seen);
     if (!storage || !depot_can_use_storage(storage_building_id, current->resource_type)) {
         return;
     }
-    if (is_source && multiplayer_players_enabled() &&
+    if (!MULTIPLAYER_SHARED_GOODS && is_source && multiplayer_players_enabled() &&
         multiplayer_players_owner_of(storage) != multiplayer_players_owner_of(depot)) {
         if (multiplayer_call_is_mine()) {
             multiplayer_session_show_city_notice(

@@ -464,6 +464,7 @@ static int provide_market_goods(int market_building_id, int x, int y)
                 building *b = building_get(building_id);
                 // Co-op: the goods of a market are for the houses of the player who owns it
                 if (b->house_size && b->house_population > 0 && (!multiplayer_players_enabled() ||
+                    MULTIPLAYER_SHARED_GOODS ||
                     multiplayer_players_owner_of(b) == multiplayer_players_owner_of(market))) {
                     distribute_market_resources(b, market);
                     serviced++;
@@ -740,7 +741,7 @@ int figure_service_provide_coverage(figure *f)
     }
     if (f->building_id) {
         b = building_get(f->building_id);
-        if (houses_serviced > 0 && multiplayer_players_enabled()) {
+        if (houses_serviced > 0 && multiplayer_players_enabled() && !MULTIPLAYER_SHARED_WORKERS) {
             // Co-op: workers come from the houses of the player who owns the building
             houses_serviced = count_houses_of_town(x, y, multiplayer_players_owner_of(b));
         }

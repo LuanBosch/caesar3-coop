@@ -72,4 +72,9 @@ void city_labor_forget_town_priorities(void);
  */
 void city_labor_get_town_figures(int town, int *available, int *employed, int *missing);
 
+/**
+ * Co-op: how many of a town's people work for other towns, and how many people of other towns work in it
+ */
+void city_labor_get_town_lending(int town, int *lent, int *borrowed);
+
 #endif // CITY_LABOR_H

@@ -59,6 +59,11 @@ void city_ratings_update(int is_yearly_update, int is_monthly_update);
  * the whole map. Favor is with all towns together.
  */
 int city_rating_culture_of_town(int town);
+
+/**
+ * For the tests: the coverage by temples that went into the culture rating of a town, -1 for the city
+ */
+int city_rating_religion_coverage_of_town(int town);
 int city_rating_prosperity_of_town(int town);
 int city_rating_peace_of_town(int town);
 void city_ratings_note_town_spent_on_building(int town, int cost);

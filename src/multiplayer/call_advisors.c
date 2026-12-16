@@ -325,6 +325,10 @@ void multiplayer_call_advisors_execute(int call, const int32_t *a, int num_args)
 {
     switch (call) {
         case MP_CALL_OPEN_TRADE_ROUTE:
+            if (MULTIPLAYER_SHARED_TRADE) {
+                // Every town trades over the route: they pay for it together
+                multiplayer_call_share_money();
+            }
             open_trade_route(a[0]);
             break;
         case MP_CALL_RESOURCE_SET_IMPORT_OVER:

@@ -195,6 +195,35 @@ void multiplayer_players_count_workers(int workers[MULTIPLAYER_SEATS]);
 int multiplayer_players_charge_interest(void);
 
 /**
+ * What the towns share. The players first asked for towns that keep everything to themselves, played
+ * that, and then asked (16 Dec 2026) to share goods, spare workers, trade and temples. Money, taxes,
+ * wages, mood, migration and ratings stay each town's own. The code for the other choice is kept:
+ * set one of these to 0 to have it back.
+ *
+ * GOODS: any building takes goods from and brings goods to the storage of any player, markets feed
+ *   the houses of every player, docks serve every player's warehouses.
+ * WORKERS: a town's people work in its own buildings first; those it has no work for work in the
+ *   buildings of the towns that are short of workers, which pay them.
+ * TRADE: what imports cost and exports bring in, and the price of a trade route, is split evenly.
+ * TEMPLES: for a town's culture rating all places of worship on the map count, against all people.
+ */
+#define MULTIPLAYER_SHARED_GOODS 1
+#define MULTIPLAYER_SHARED_WORKERS 1
+#define MULTIPLAYER_SHARED_TRADE 1
+#define MULTIPLAYER_SHARED_TEMPLES 1
+
+/**
+ * Pays an amount to, or takes it from, the owner of a building for trade: nothing when trade is shared,
+ * so that the amount stays with the city and is split evenly
+ */
+void multiplayer_players_earmark_trade_for_owner(building *b, int amount);
+
+/**
+ * For the tests: what trade cost and brought in on this computer since the program started, split evenly
+ */
+void multiplayer_players_get_trade_split_evenly(int *paid, int *earned);
+
+/**
  * Co-op: goods stay in the town they belong to. While "a town is at work" (a walker that carries goods for one
  * of its buildings has its turn, a building of it looks for a storage, or its player gave an order that takes
  * goods) every search through storage buildings, workshops and the like only finds what belongs to that town.

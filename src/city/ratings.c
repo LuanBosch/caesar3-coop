@@ -38,6 +38,8 @@ typedef struct {
 } town_ratings;
 
 static town_ratings towns[MULTIPLAYER_SEATS];
+// For the tests: the coverage by temples that went into a town's culture
+static int town_religion_coverage[MULTIPLAYER_SEATS];
 
 static int is_town(int town)
 {
@@ -755,12 +757,21 @@ static void count_houses_of_towns(town_houses of_town[MULTIPLAYER_SEATS])
 
 // The culture of a town: the same sum as for the city, with the buildings and the people of the town.
 // Runs before the culture of the city is worked out, which then puts the figures of the city back.
+int city_rating_religion_coverage_of_town(int town)
+{
+    if (town < 0 || town >= MULTIPLAYER_SEATS) {
+        return city_data.culture.religion_coverage;
+    }
+    return town_religion_coverage[town];
+}
+
 static void update_town_cultures(const town_houses of_town[MULTIPLAYER_SEATS])
 {
     for (int town = 0; town < MULTIPLAYER_SEATS; town++) {
         int culture = 0;
         if (multiplayer_players_get(town)->in_use && of_town[town].people > 0) {
             city_culture_update_coverage_of_town(town, of_town[town].people);
+            town_religion_coverage[town] = city_data.culture.religion_coverage;
             building_count_set_town(town);
             update_culture_rating();
             building_count_set_town(-1);

@@ -9,6 +9,7 @@
 #include "city/festival.h"
 #include "city/population.h"
 #include "core/calc.h"
+#include "multiplayer/players.h"
 
 #define LARARIUM_COVERAGE 10
 #define SHRINE_COVERAGE 50
@@ -38,6 +39,7 @@ static struct {
 
 // Co-op: the people of the town whose coverage is worked out, -1 for the whole city
 static int town_people = -1;
+static int town_counted = -1;
 static int city_religion_coverage;
 
 int city_culture_coverage_tavern(void)
@@ -131,10 +133,12 @@ void city_culture_update_coverage_of_town(int town, int people)
     city_coverage = coverage;
     city_religion_coverage = city_data.culture.religion_coverage;
     town_people = people;
+    town_counted = town;
     building_count_set_town(town);
     city_culture_update_coverage();
     building_count_set_town(-1);
     town_people = -1;
+    town_counted = -1;
 }
 
 void city_culture_restore_city_coverage(void)
@@ -166,6 +170,14 @@ void city_culture_update_coverage(void)
     }
 
     // religion
+    // Co-op: the towns share their temples. For a town, all places of worship on the map count, against
+    // all people on the map: every town has the coverage of the map as a whole.
+    int worshippers = population;
+    int shares_temples = town_people >= 0 && MULTIPLAYER_SHARED_TEMPLES;
+    if (shares_temples) {
+        building_count_set_town(-1);
+        worshippers = city_data.population.population;
+    }
     int oracles = building_count_active(BUILDING_ORACLE);
     int larariums = building_count_total(BUILDING_LARARIUM);
     int nymphaeums = building_count_active(BUILDING_NYMPHAEUM);
@@ -180,7 +192,7 @@ void city_culture_update_coverage(void)
         LARGE_TEMPLE_COVERAGE * building_count_active(BUILDING_LARGE_TEMPLE_CERES) +
         PANTHEON_COVERAGE * building_count_active(BUILDING_PANTHEON) +
         GRAND_TEMPLE_COVERAGE * building_count_active(BUILDING_GRAND_TEMPLE_CERES);
-    coverage.religion[GOD_CERES] = top(calc_percentage(coverage.religion_raw[GOD_CERES], population));
+    coverage.religion[GOD_CERES] = top(calc_percentage(coverage.religion_raw[GOD_CERES], worshippers));
     coverage.religion_raw[GOD_NEPTUNE] =
         LARARIUM_COVERAGE * larariums +
         ORACLE_COVERAGE * (oracles + small_mausoleums) +
@@ -190,7 +202,7 @@ void city_culture_update_coverage(void)
         LARGE_TEMPLE_COVERAGE * building_count_active(BUILDING_LARGE_TEMPLE_NEPTUNE) +
         PANTHEON_COVERAGE * building_count_active(BUILDING_PANTHEON) +
         GRAND_TEMPLE_COVERAGE * building_count_active(BUILDING_GRAND_TEMPLE_NEPTUNE);
-    coverage.religion[GOD_NEPTUNE] = top(calc_percentage(coverage.religion_raw[GOD_NEPTUNE], population));
+    coverage.religion[GOD_NEPTUNE] = top(calc_percentage(coverage.religion_raw[GOD_NEPTUNE], worshippers));
     coverage.religion_raw[GOD_MERCURY] =
         LARARIUM_COVERAGE * larariums +
         ORACLE_COVERAGE * (oracles + small_mausoleums) +
@@ -200,7 +212,7 @@ void city_culture_update_coverage(void)
         LARGE_TEMPLE_COVERAGE * building_count_active(BUILDING_LARGE_TEMPLE_MERCURY) +
         PANTHEON_COVERAGE * building_count_active(BUILDING_PANTHEON) +
         GRAND_TEMPLE_COVERAGE * building_count_active(BUILDING_GRAND_TEMPLE_MERCURY);
-    coverage.religion[GOD_MERCURY] = top(calc_percentage(coverage.religion_raw[GOD_MERCURY], population));
+    coverage.religion[GOD_MERCURY] = top(calc_percentage(coverage.religion_raw[GOD_MERCURY], worshippers));
     coverage.religion_raw[GOD_MARS] =
         LARARIUM_COVERAGE * larariums +
         ORACLE_COVERAGE * (oracles + small_mausoleums) +
@@ -210,7 +222,7 @@ void city_culture_update_coverage(void)
         LARGE_TEMPLE_COVERAGE * building_count_active(BUILDING_LARGE_TEMPLE_MARS) +
         PANTHEON_COVERAGE * building_count_active(BUILDING_PANTHEON) +
         GRAND_TEMPLE_COVERAGE * building_count_active(BUILDING_GRAND_TEMPLE_MARS);
-    coverage.religion[GOD_MARS] = top(calc_percentage(coverage.religion_raw[GOD_MARS], population));
+    coverage.religion[GOD_MARS] = top(calc_percentage(coverage.religion_raw[GOD_MARS], worshippers));
     coverage.religion_raw[GOD_VENUS] =
         LARARIUM_COVERAGE * larariums +
         ORACLE_COVERAGE * (oracles + small_mausoleums) +
@@ -220,8 +232,8 @@ void city_culture_update_coverage(void)
         LARGE_TEMPLE_COVERAGE * building_count_active(BUILDING_LARGE_TEMPLE_VENUS) +
         PANTHEON_COVERAGE * building_count_active(BUILDING_PANTHEON) +
         GRAND_TEMPLE_COVERAGE * building_count_active(BUILDING_GRAND_TEMPLE_VENUS);
-    coverage.religion[GOD_VENUS] = top(calc_percentage(coverage.religion_raw[GOD_VENUS], population));
-    coverage.oracle = top(calc_percentage(ORACLE_COVERAGE * oracles, population));
+    coverage.religion[GOD_VENUS] = top(calc_percentage(coverage.religion_raw[GOD_VENUS], worshippers));
+    coverage.oracle = top(calc_percentage(ORACLE_COVERAGE * oracles, worshippers));
 
     city_data.culture.religion_coverage =
         coverage.religion[GOD_CERES] +
@@ -230,6 +242,9 @@ void city_culture_update_coverage(void)
         coverage.religion[GOD_MARS] +
         coverage.religion[GOD_VENUS];
     city_data.culture.religion_coverage /= 5;
+    if (shares_temples) {
+        building_count_set_town(town_counted);
+    }
 
     // education
     city_population_calculate_educational_age();

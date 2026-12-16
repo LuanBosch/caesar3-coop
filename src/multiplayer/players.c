@@ -179,6 +179,10 @@ static int goods_town = -1;
 
 void multiplayer_players_set_goods_town(int town)
 {
+    if (MULTIPLAYER_SHARED_GOODS) {
+        goods_town = -1; // no town keeps its goods to itself
+        return;
+    }
     goods_town = is_seat(town) && multiplayer_players_enabled() ? town : -1;
 }
 
@@ -193,7 +197,8 @@ int multiplayer_players_goods_reach(building *b)
 int multiplayer_players_begin_goods_of(building *b)
 {
     int town_before = goods_town;
-    if (goods_town < 0 && b && multiplayer_players_enabled() && multiplayer_players_has_owner(b)) {
+    if (!MULTIPLAYER_SHARED_GOODS && goods_town < 0 && b && multiplayer_players_enabled() &&
+        multiplayer_players_has_owner(b)) {
         goods_town = multiplayer_players_owner_of(b);
     }
     return town_before;
@@ -211,6 +216,31 @@ int multiplayer_players_town_on_screen(void)
         return -1;
     }
     return multiplayer_players_local();
+}
+
+static struct {
+    int paid;
+    int earned;
+} trade_split_evenly;
+
+void multiplayer_players_earmark_trade_for_owner(building *b, int amount)
+{
+    if (!MULTIPLAYER_SHARED_TRADE) {
+        multiplayer_players_earmark_for_owner(b, amount);
+    } else if (multiplayer_players_enabled()) {
+        // Stays with the city, and so is split evenly. Counted for the tests.
+        if (amount < 0) {
+            trade_split_evenly.paid -= amount;
+        } else {
+            trade_split_evenly.earned += amount;
+        }
+    }
+}
+
+void multiplayer_players_get_trade_split_evenly(int *paid, int *earned)
+{
+    *paid = trade_split_evenly.paid;
+    *earned = trade_split_evenly.earned;
 }
 
 void multiplayer_players_earmark_for_owner(building *b, int amount)

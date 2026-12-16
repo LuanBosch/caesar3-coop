@@ -564,8 +564,20 @@ void update_weather(void)
 
 }
 
+// The co-op players asked for the rain to go (16 Dec 2026): it never rains in a city. Snow and
+// sandstorms stay, and the settings window can still show what rain looks like.
+static int is_rain_that_stays_away(weather_type type)
+{
+    return type == WEATHER_RAIN && !window_is(WINDOW_CONFIG);
+}
+
 void set_weather(int active, int intensity, weather_type type)
 {
+    if (active && is_rain_that_stays_away(type)) {
+        active = 0;
+        intensity = 0;
+        type = WEATHER_NONE;
+    }
     data.weather_config.active = active;
     data.weather_config.intensity = intensity;
     data.weather_config.type = type;
@@ -621,6 +633,9 @@ void city_weather_update(int month)
             }
         }
 
+        if (is_rain_that_stays_away(type)) {
+            active = 0;
+        }
         if (active == 0) {
             intensity = 0;
             type = WEATHER_NONE;

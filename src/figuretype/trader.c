@@ -683,7 +683,7 @@ void figure_native_trader_action(figure *f)
                         int treasury_before = city_finance_treasury();
                         city_finance_process_export(price * removed);
                         // Co-op: the owner of the storage gets what it sells
-                        multiplayer_players_earmark_for_owner(b, city_finance_treasury() - treasury_before);
+                        multiplayer_players_earmark_trade_for_owner(b, city_finance_treasury() - treasury_before);
                         city_health_update_sickness_level_in_building(f->destination_building_id);
                         f->trader_amount_bought += 3; //native traders 3 times less efficient
                     }

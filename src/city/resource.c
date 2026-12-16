@@ -63,7 +63,7 @@ int city_resource_count_food_on_granaries(resource_type food)
     if (!resource_is_food(food)) {
         return 0;
     }
-    int town = multiplayer_players_town_on_screen();
+    int town = MULTIPLAYER_SHARED_GOODS ? -1 : multiplayer_players_town_on_screen();
     if (town >= 0) {
         return count_in_town(town, BUILDING_GRANARY, food);
     }
@@ -72,7 +72,7 @@ int city_resource_count_food_on_granaries(resource_type food)
 
 int city_resource_count_warehouses_amount(resource_type resource)
 {
-    int town = multiplayer_players_town_on_screen();
+    int town = MULTIPLAYER_SHARED_GOODS ? -1 : multiplayer_players_town_on_screen();
     if (town >= 0) {
         return count_in_town(town, BUILDING_WAREHOUSE, resource);
     }

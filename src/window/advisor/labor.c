@@ -3,6 +3,7 @@
 #include "city/finance.h"
 #include "city/labor.h"
 #include "core/calc.h"
+#include "core/string.h"
 #include "graphics/arrow_button.h"
 #include "graphics/button.h"
 #include "graphics/generic_button.h"
@@ -12,7 +13,10 @@
 #include "graphics/text.h"
 #include "graphics/window.h"
 #include "multiplayer/call_advisors.h"
+#include "multiplayer/players.h"
 #include "window/labor_priority.h"
+
+#include <stdio.h>
 
 #define ADVISOR_HEIGHT 26
 
@@ -66,6 +70,19 @@ static int draw_background(void)
     width += text_draw_number(city_labor_workers_unemployed(), '@', " ", 50 + width, 320, FONT_NORMAL_BLACK, 0);
     width += lang_text_draw(50, 13, 50 + width, 320, FONT_NORMAL_BLACK);
     text_draw_number(city_labor_unemployment_percentage(), '@', "%)", 50 + width, 320, FONT_NORMAL_BLACK, 0);
+
+    // Co-op: people a town has no work for work for the allies, and the other way round
+    int lent, borrowed;
+    city_labor_get_town_lending(multiplayer_players_town_on_screen(), &lent, &borrowed);
+    if (lent > 0 || borrowed > 0) {
+        char line[100];
+        if (lent > 0) {
+            snprintf(line, sizeof(line), "%d of your people work for your allies, who pay them", lent);
+        } else {
+            snprintf(line, sizeof(line), "%d people of your allies work for you, and you pay them", borrowed);
+        }
+        text_draw(string_from_ascii(line), 32, 336, FONT_SMALL_PLAIN, 0);
+    }
 
     // wages panel
     inner_panel_draw(64, 350, 32, 2);
