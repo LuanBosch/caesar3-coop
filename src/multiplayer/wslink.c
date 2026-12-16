@@ -37,6 +37,10 @@ static void thread_join(thread_type thread)
     WaitForSingleObject(thread, INFINITE);
     CloseHandle(thread);
 }
+static void thread_forget(thread_type thread)
+{
+    CloseHandle(thread); // it runs on and tidies up after itself
+}
 static void sleep_ms(int ms)
 {
     Sleep((DWORD) ms);
@@ -78,6 +82,10 @@ static void thread_join(thread_type thread)
 {
     pthread_join(thread, 0);
 }
+static void thread_forget(thread_type thread)
+{
+    pthread_detach(thread); // it runs on and tidies up after itself
+}
 static void sleep_ms(int ms)
 {
     usleep((useconds_t) ms * 1000);
@@ -94,12 +102,13 @@ static void sleep_ms(int ms)
 #define MAX_MESSAGE_SIZE (4 * 1024 * 1024)
 #define READ_CHUNK 65536
 
-// A connection on which nothing is said for a while gets dropped somewhere on the way, and neither end is
-// told. So the game asks "PING" every few seconds and the server answers "PONG". The game hears nothing of
-// these. When no answer (and nothing else) has come for the time of three questions, the connection is
-// dead, whatever the system says about it, and is reported as closed.
-#define PING_INTERVAL_MS 7000
-#define SILENCE_LIMIT_MS 22000
+// A connection can die somewhere on the way without either end being told: a home router or a provider
+// drops it, on a quiet connection and now and then on a busy one. So the game asks "PING" every few
+// seconds and the server answers "PONG". The game hears nothing of these. When no answer (and nothing
+// else) has come for the time of three questions, the connection is dead, whatever the system says about
+// it, and is reported as closed: its owner then opens a new one.
+#define PING_INTERVAL_MS 3000
+#define SILENCE_LIMIT_MS 10000
 #define PING_TEXT "PING"
 #define PONG_TEXT "PONG"
 
@@ -137,7 +146,9 @@ struct multiplayer_wslink {
     volatile int open;
     volatile int stop;
     volatile uint64_t last_heard_ms; // when the server last said anything
+    volatile unsigned pongs_heard;   // how many of our questions the server has answered
     volatile int is_cut_off;         // for the tests: nothing gets through any more, and nobody is told
+    char end_reason[64];             // why the connection ended, for the log
 
     // the game's own websocket code
     socket_handle socket;
@@ -255,13 +266,100 @@ static uint64_t now_ms(void)
 #endif
 }
 
-static int is_silent_too_long(const multiplayer_wslink *link)
+// Why the connection ended: the first reason given stays
+static void note_end(multiplayer_wslink *link, const char *reason, unsigned long code)
 {
-    // Another thread may note a message while this one looks: the time it notes can then be later than
-    // the time taken here, and the difference must not turn into a huge number
-    uint64_t heard = link->last_heard_ms;
+    lock_enter(&link->lock);
+    if (!link->end_reason[0]) {
+        if (code) {
+            snprintf(link->end_reason, sizeof(link->end_reason), "%s, error %lu", reason, code);
+        } else {
+            snprintf(link->end_reason, sizeof(link->end_reason), "%s", reason);
+        }
+    }
+    lock_leave(&link->lock);
+}
+
+// Anything at all came from the server, a piece of a large message too: a city that takes long to
+// arrive on a slow line is not silence
+static void note_heard(multiplayer_wslink *link)
+{
+    if (!link->is_cut_off) {
+        link->last_heard_ms = now_ms();
+    }
+}
+
+// The silence that counts is that after a question: the question went out, and nothing has come since.
+// A question waits its turn behind whatever went out before it. On a slow line a city of some hundred
+// KB takes many seconds, so the wait for the answer is as much longer as what may still be on its way
+// takes at the slowest speed a game can be played at. Only large messages count: the steady small ones
+// of a running game fit through any line the game can be played on, and must not add up to patience
+// without end. And the answers are counted: once the answer to a question has come that went out
+// after the large messages, these are through, however slow the line was taken to be. Only the thread
+// that sends looks after this.
+#define SLOWEST_LINE_BYTES_PER_SECOND 8000
+#define LARGE_MESSAGE_BYTES 8000
+#define LONGEST_PATIENCE_MS 90000
+
+typedef struct {
+    uint64_t asked;       // when the oldest question without an answer went out, or 0
+    uint64_t patience_ms; // how long to wait for that answer
+    uint64_t backlog;     // bytes that went out lately and may still be on their way
+    uint64_t backlog_at;  // when the backlog was last counted down
+    unsigned questions;   // how many questions went out
+    unsigned backlog_through_at; // the answer to the question with this number shows the backlog is through
+} question_state;
+
+static void count_backlog_down(question_state *question)
+{
     uint64_t now = now_ms();
-    return now > heard && now - heard > SILENCE_LIMIT_MS;
+    if (question->backlog_at && now > question->backlog_at) {
+        uint64_t through = (now - question->backlog_at) * SLOWEST_LINE_BYTES_PER_SECOND / 1000;
+        question->backlog = question->backlog > through ? question->backlog - through : 0;
+    }
+    question->backlog_at = now;
+}
+
+static void note_sending(question_state *question, size_t size)
+{
+    if (size >= LARGE_MESSAGE_BYTES) {
+        count_backlog_down(question);
+        question->backlog += size;
+        question->backlog_through_at = question->questions + 1; // the next question waits behind it
+    }
+}
+
+// is_sent: the question really went out (in the tests a connection that is cut off only acts as if)
+static void note_asked(const multiplayer_wslink *link, question_state *question, int is_sent)
+{
+    if (is_sent) {
+        question->questions++;
+    }
+    if (question->backlog && link->pongs_heard >= question->backlog_through_at) {
+        question->backlog = 0;
+    }
+    if (!question->asked) {
+        count_backlog_down(question);
+        question->asked = now_ms();
+        question->patience_ms = SILENCE_LIMIT_MS + question->backlog * 1000 / SLOWEST_LINE_BYTES_PER_SECOND;
+        if (question->patience_ms > LONGEST_PATIENCE_MS) {
+            question->patience_ms = LONGEST_PATIENCE_MS;
+        }
+    }
+}
+
+static int is_silent_too_long(multiplayer_wslink *link, question_state *question)
+{
+    if (question->asked && link->last_heard_ms >= question->asked) {
+        question->asked = 0; // answered
+    }
+    if (question->asked && now_ms() - question->asked > question->patience_ms) {
+        char reason[48];
+        snprintf(reason, sizeof(reason), "no answer for %d seconds", (int) (question->patience_ms / 1000));
+        note_end(link, reason, 0);
+        return 1;
+    }
+    return 0;
 }
 
 static int deliver(multiplayer_wslink *link, int is_text, const uint8_t *data, size_t size)
@@ -269,8 +367,8 @@ static int deliver(multiplayer_wslink *link, int is_text, const uint8_t *data, s
     if (link->is_cut_off) {
         return 1; // lost on the way
     }
-    link->last_heard_ms = now_ms();
     if (is_text && size == sizeof(PONG_TEXT) - 1 && memcmp(data, PONG_TEXT, size) == 0) {
+        link->pongs_heard++;
         return 1; // the answer to our own question: not for the game
     }
     message *m = create_message(is_text, data, size);
@@ -775,6 +873,7 @@ THREAD_FUNCTION(own_io_thread)
         alive = handle_frames(link);
     }
     uint64_t last_ping = now_ms();
+    question_state question = { 0 };
     while (alive && !link->stop) {
         int busy = 0;
         for (;;) {
@@ -785,31 +884,45 @@ THREAD_FUNCTION(own_io_thread)
                 break;
             }
             busy = 1;
+            note_sending(&question, m->size);
             if (!link->is_cut_off) {
                 alive = write_frame(link, m->is_text ? OPCODE_TEXT : OPCODE_BINARY, m->data, m->size);
             }
             free(m);
             if (!alive) {
+                note_end(link, "sending failed", 0);
                 break;
             }
         }
-        if (alive && !link->is_cut_off && now_ms() - last_ping >= PING_INTERVAL_MS) {
+        if (alive && now_ms() - last_ping >= PING_INTERVAL_MS) {
+            if (!link->is_cut_off) {
+                alive = write_frame(link, OPCODE_TEXT, (const uint8_t *) PING_TEXT, sizeof(PING_TEXT) - 1);
+                if (!alive) {
+                    note_end(link, "sending failed", 0);
+                }
+            }
             last_ping = now_ms();
-            alive = write_frame(link, OPCODE_TEXT, (const uint8_t *) PING_TEXT, sizeof(PING_TEXT) - 1);
-        }
-        if (alive && is_silent_too_long(link)) {
-            alive = 0; // nobody is there any more
+            note_asked(link, &question, !link->is_cut_off);
         }
         while (alive) {
             int received = stream_read(link, buffer, READ_CHUNK);
             if (received < 0) {
+                note_end(link, "the connection broke", 0);
                 alive = 0;
             } else if (received == 0) {
                 break;
             } else {
                 busy = 1;
+                note_heard(link);
                 alive = append(&link->raw, buffer, (size_t) received) && handle_frames(link);
+                if (!alive) {
+                    note_end(link, "the relay closed it", 0);
+                }
             }
+        }
+        // Judged after reading: an answer that waited while something large was sent counts
+        if (alive && is_silent_too_long(link, &question)) {
+            alive = 0; // nobody is there any more
         }
         if (alive && !busy) {
             wait_socket(link->socket, 0, 5);
@@ -895,8 +1008,12 @@ THREAD_FUNCTION(winhttp_reader)
         // Every error ends the connection, a timeout too: Windows gives a websocket up when a read times
         // out, and every further read then fails at once. The owner opens a new connection.
         if (error != NO_ERROR || type == WINHTTP_WEB_SOCKET_CLOSE_BUFFER_TYPE) {
+            if (!link->stop) {
+                note_end(link, error != NO_ERROR ? "the connection broke" : "the relay closed it", error);
+            }
             break;
         }
+        note_heard(link);
         int is_text = type == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE ||
             type == WINHTTP_WEB_SOCKET_UTF8_FRAGMENT_BUFFER_TYPE;
         int is_complete = type == WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE ||
@@ -926,19 +1043,23 @@ THREAD_FUNCTION(winhttp_writer)
 {
     multiplayer_wslink *link = argument;
     uint64_t last_ping = now_ms();
+    question_state question = { 0 };
     while (link->open && !link->stop) {
-        if (is_silent_too_long(link)) {
+        if (is_silent_too_long(link, &question)) {
             // Nobody is there any more, though Windows has not noticed: the reader may wait forever
             link->open = 0;
             break;
         }
-        if (!link->is_cut_off && now_ms() - last_ping >= PING_INTERVAL_MS) {
-            last_ping = now_ms();
-            if (WinHttpWebSocketSend(link->http_socket, WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE,
-                (PVOID) PING_TEXT, sizeof(PING_TEXT) - 1) != NO_ERROR) {
+        if (now_ms() - last_ping >= PING_INTERVAL_MS) {
+            DWORD ping_error = link->is_cut_off ? NO_ERROR : WinHttpWebSocketSend(link->http_socket,
+                WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE, (PVOID) PING_TEXT, sizeof(PING_TEXT) - 1);
+            if (ping_error != NO_ERROR) {
+                note_end(link, "sending failed", ping_error);
                 link->open = 0;
                 break;
             }
+            last_ping = now_ms();
+            note_asked(link, &question, !link->is_cut_off);
         }
         lock_enter(&link->lock);
         message *m = pop(&link->outbox);
@@ -949,11 +1070,13 @@ THREAD_FUNCTION(winhttp_writer)
             }
             continue;
         }
+        note_sending(&question, m->size);
         DWORD error = link->is_cut_off ? NO_ERROR : WinHttpWebSocketSend(link->http_socket,
             m->is_text ? WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE : WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE,
             m->size ? m->data : 0, (DWORD) m->size);
         free(m);
         if (error != NO_ERROR) {
+            note_end(link, "sending failed", error);
             link->open = 0;
         }
     }
@@ -1151,6 +1274,11 @@ int multiplayer_wslink_is_open(const multiplayer_wslink *link)
     return link && link->open;
 }
 
+const char *multiplayer_wslink_end_reason(const multiplayer_wslink *link)
+{
+    return link && link->end_reason[0] ? link->end_reason : "it ended";
+}
+
 size_t multiplayer_wslink_pending_send_size(multiplayer_wslink *link)
 {
     if (!link) {
@@ -1183,14 +1311,73 @@ void multiplayer_wslink_cut_off(multiplayer_wslink *link)
     }
 }
 
+THREAD_FUNCTION(destroy_thread)
+{
+    destroy(argument);
+    THREAD_END;
+}
+
 void multiplayer_wslink_close(multiplayer_wslink *link)
 {
     if (!link) {
         return;
+    }
+    if (!link->open) {
+        // A dead connection can take its time to let go: a send that hangs runs into its time limit
+        // first. That happens beside the game, which goes on.
+        link->stop = 1;
+        thread_type thread;
+        if (thread_start(&thread, destroy_thread, link)) {
+            thread_forget(thread);
+            return;
+        }
     }
     // What is queued gets a short while to leave
     for (int waited = 0; waited < 1000 && link->open && multiplayer_wslink_pending_send_size(link) > 0; waited += 10) {
         sleep_ms(10);
     }
     destroy(link);
+}
+
+struct multiplayer_wslink_task {
+    thread_type thread;
+    void (*work)(void *argument);
+    void *argument;
+    volatile int done;
+};
+
+THREAD_FUNCTION(task_thread)
+{
+    multiplayer_wslink_task *task = argument;
+    task->work(task->argument);
+    task->done = 1;
+    THREAD_END;
+}
+
+multiplayer_wslink_task *multiplayer_wslink_task_start(void (*work)(void *argument), void *argument)
+{
+    multiplayer_wslink_task *task = calloc(1, sizeof(multiplayer_wslink_task));
+    if (!task) {
+        return 0;
+    }
+    task->work = work;
+    task->argument = argument;
+    if (!thread_start(&task->thread, task_thread, task)) {
+        free(task);
+        return 0;
+    }
+    return task;
+}
+
+int multiplayer_wslink_task_is_done(const multiplayer_wslink_task *task)
+{
+    return !task || task->done;
+}
+
+void multiplayer_wslink_task_end(multiplayer_wslink_task *task)
+{
+    if (task) {
+        thread_join(task->thread);
+        free(task);
+    }
 }

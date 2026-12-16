@@ -46,6 +46,15 @@ struct multiplayer_relay_room {
     char code[MULTIPLAYER_ROOM_CODE_LENGTH + 1];
     char token[64];
     room_peer peers[MAX_ROOM_PEERS];
+    // A try to get the room back. It runs beside the game: over a line that does not answer it takes
+    // seconds, and the game, with players who are connected directly, must not stand still that long.
+    struct {
+        multiplayer_wslink_task *task;
+        char url[400];
+        int timeout_ms;
+        multiplayer_wslink *link;
+        int status;
+    } resume;
 };
 
 typedef struct {
@@ -358,19 +367,42 @@ int multiplayer_relay_room_is_open(multiplayer_relay_room *room)
     return multiplayer_wslink_is_open(room->link);
 }
 
+const char *multiplayer_relay_room_end_reason(multiplayer_relay_room *room)
+{
+    return multiplayer_wslink_end_reason(room ? room->link : 0);
+}
+
+static void resume_work(void *argument)
+{
+    multiplayer_relay_room *room = argument;
+    char code[MULTIPLAYER_ROOM_CODE_LENGTH + 1];
+    char token[64];
+    room->resume.link = open_host_link(room->resume.url, room->resume.timeout_ms, code, token, &room->resume.status);
+}
+
 int multiplayer_relay_resume_room(multiplayer_relay_room *room, int timeout_ms)
 {
     if (!room) {
         return -1;
     }
-    char url[400];
-    snprintf(url, sizeof(url), "%s/v1/host/%s?token=%s", multiplayer_relay_url(), room->code, room->token);
-    char code[MULTIPLAYER_ROOM_CODE_LENGTH + 1];
-    char token[64];
-    int status = 0;
-    multiplayer_wslink *link = open_host_link(url, timeout_ms, code, token, &status);
+    if (!room->resume.task) {
+        snprintf(room->resume.url, sizeof(room->resume.url), "%s/v1/host/%s?token=%s", multiplayer_relay_url(),
+            room->code, room->token);
+        room->resume.timeout_ms = timeout_ms;
+        room->resume.link = 0;
+        room->resume.status = 0;
+        room->resume.task = multiplayer_wslink_task_start(resume_work, room);
+        return room->resume.task ? 2 : 0;
+    }
+    if (!multiplayer_wslink_task_is_done(room->resume.task)) {
+        return 2;
+    }
+    multiplayer_wslink_task_end(room->resume.task);
+    room->resume.task = 0;
+    multiplayer_wslink *link = room->resume.link;
+    room->resume.link = 0;
     if (!link) {
-        return status == 404 ? -1 : 0;
+        return room->resume.status == 404 ? -1 : 0;
     }
     multiplayer_wslink_close(room->link);
     room->link = link;
@@ -417,6 +449,10 @@ void multiplayer_relay_close_room(multiplayer_relay_room *room)
 {
     if (!room) {
         return;
+    }
+    if (room->resume.task) {
+        multiplayer_wslink_task_end(room->resume.task);
+        multiplayer_wslink_close(room->resume.link);
     }
     for (int i = 0; i < MAX_ROOM_PEERS; i++) {
         queue_free(&room->peers[i].in);
@@ -469,6 +505,27 @@ static void client_close(void *context)
 
 static const multiplayer_transport client_transport = { client_send, client_receive, client_close };
 
+// Makes the game's connection out of a link to the relay that has just been opened, or says why there is none
+static multiplayer_connection *connection_for_link(multiplayer_wslink *link, int status, const char *code,
+    multiplayer_relay_error *error)
+{
+    room_client *client = link ? calloc(1, sizeof(room_client)) : 0;
+    if (!client) {
+        if (error) {
+            *error = link ? MULTIPLAYER_RELAY_UNREACHABLE : error_for_status(status);
+        }
+        multiplayer_wslink_close(link);
+        return 0;
+    }
+    client->link = link;
+    if (error) {
+        *error = MULTIPLAYER_RELAY_OK;
+    }
+    char remote[80];
+    snprintf(remote, sizeof(remote), "room %s", code);
+    return multiplayer_socket_from_transport(&client_transport, client, remote);
+}
+
 multiplayer_connection *multiplayer_relay_join(const char *code, int timeout_ms, multiplayer_relay_error *error)
 {
     char tidy[MULTIPLAYER_ROOM_CODE_LENGTH + 1];
@@ -481,21 +538,63 @@ multiplayer_connection *multiplayer_relay_join(const char *code, int timeout_ms,
     char url[400];
     snprintf(url, sizeof(url), "%s/v1/join/%s", multiplayer_relay_url(), tidy);
     int status = 0;
-    room_client *client = calloc(1, sizeof(room_client));
-    if (client) {
-        client->link = multiplayer_wslink_open(url, timeout_ms, &status);
-    }
-    if (!client || !client->link) {
-        if (error) {
-            *error = error_for_status(status);
+    multiplayer_wslink *link = multiplayer_wslink_open(url, timeout_ms, &status);
+    return connection_for_link(link, status, tidy, error);
+}
+
+// A joiner's try to get back into its room, beside the game
+static struct {
+    multiplayer_wslink_task *task;
+    char url[400];
+    char code[MULTIPLAYER_ROOM_CODE_LENGTH + 1];
+    int timeout_ms;
+    multiplayer_wslink *link;
+    int status;
+} join_try;
+
+static void join_work(void *argument)
+{
+    (void) argument;
+    join_try.link = multiplayer_wslink_open(join_try.url, join_try.timeout_ms, &join_try.status);
+}
+
+int multiplayer_relay_join_beside_game(const char *code, int timeout_ms, multiplayer_connection **connection,
+    multiplayer_relay_error *error)
+{
+    *connection = 0;
+    if (!join_try.task) {
+        if (!multiplayer_relay_is_code(code, join_try.code)) {
+            *error = MULTIPLAYER_RELAY_NO_SUCH_ROOM;
+            return 1;
         }
-        free(client);
+        snprintf(join_try.url, sizeof(join_try.url), "%s/v1/join/%s", multiplayer_relay_url(), join_try.code);
+        join_try.timeout_ms = timeout_ms;
+        join_try.link = 0;
+        join_try.status = 0;
+        join_try.task = multiplayer_wslink_task_start(join_work, 0);
+        if (!join_try.task) {
+            *error = MULTIPLAYER_RELAY_UNREACHABLE;
+            return 1;
+        }
         return 0;
     }
-    if (error) {
-        *error = MULTIPLAYER_RELAY_OK;
+    if (!multiplayer_wslink_task_is_done(join_try.task)) {
+        return 0;
     }
-    char remote[80];
-    snprintf(remote, sizeof(remote), "room %s", tidy);
-    return multiplayer_socket_from_transport(&client_transport, client, remote);
+    multiplayer_wslink_task_end(join_try.task);
+    join_try.task = 0;
+    multiplayer_wslink *link = join_try.link;
+    join_try.link = 0;
+    *connection = connection_for_link(link, join_try.status, join_try.code, error);
+    return 1;
+}
+
+void multiplayer_relay_forget_join_beside_game(void)
+{
+    if (join_try.task) {
+        multiplayer_wslink_task_end(join_try.task);
+        join_try.task = 0;
+        multiplayer_wslink_close(join_try.link);
+        join_try.link = 0;
+    }
 }

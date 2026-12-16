@@ -49,6 +49,11 @@ int multiplayer_wslink_receive(multiplayer_wslink *link, int *is_text, const uin
 int multiplayer_wslink_is_open(const multiplayer_wslink *link);
 
 /**
+ * @return Why the connection ended, in a few words for the log
+ */
+const char *multiplayer_wslink_end_reason(const multiplayer_wslink *link);
+
+/**
  * @return Bytes that are queued and not sent yet
  */
 size_t multiplayer_wslink_pending_send_size(multiplayer_wslink *link);
@@ -68,6 +73,28 @@ void multiplayer_wslink_break(multiplayer_wslink *link);
  * a connection dies somewhere on the way. The game has to find out by itself.
  */
 void multiplayer_wslink_cut_off(multiplayer_wslink *link);
+
+/**
+ * Work that would hold the game up, such as opening a connection over a line that does not answer,
+ * done on a thread of its own.
+ */
+typedef struct multiplayer_wslink_task multiplayer_wslink_task;
+
+/**
+ * Starts the work
+ * @return The task, or 0 if it could not be started
+ */
+multiplayer_wslink_task *multiplayer_wslink_task_start(void (*work)(void *argument), void *argument);
+
+/**
+ * @return 1 once the work is done
+ */
+int multiplayer_wslink_task_is_done(const multiplayer_wslink_task *task);
+
+/**
+ * Ends the task: waits for the work if it is still going on
+ */
+void multiplayer_wslink_task_end(multiplayer_wslink_task *task);
 
 /**
  * For the tests: makes Windows use the game's own websocket code as well, which cannot encrypt there

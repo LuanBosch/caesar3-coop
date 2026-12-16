@@ -13,9 +13,9 @@
 // To a joiner:   text "OK"; binary [bytes from the host]
 // From a joiner: binary [bytes for the host]
 //
-// Every connection sends the text "PING" every few seconds and gets "PONG" back. That keeps a quiet
-// connection from being dropped on the way, and lets both ends tell when the other has silently gone:
-// the game by the missing answer, the relay by how long ago a host last asked.
+// Every connection sends the text "PING" every few seconds and gets "PONG" back. A connection can die
+// on the way without either end being told (home routers and providers do that); this lets both ends
+// tell: the game by the missing answer, the relay by how long ago a host last asked.
 //
 // One room is one Durable Object, named by its code.
 
@@ -26,8 +26,28 @@ const CODE_LENGTH = 5;
 const MAX_JOINERS = 6;                  // three play; the others are connections that are being replaced
 const HOST_GRACE_MS = 10 * 60 * 1000;   // how long a room waits for a host whose connection dropped
 const MAX_MESSAGE_BYTES = 128 * 1024;
-// A host that sends "PING" (every 7 seconds) and has not done so for this long is gone without a goodbye
-const HOST_SILENT_MS = 30 * 1000;
+// A host that sends "PING" (every 3 seconds) and has neither done so nor sent anything else for this long
+// is gone without a goodbye. Generous, because a host on a slow line that sends a large city says nothing
+// else until the city is through; the game itself notices a dead connection within seconds and comes
+// back on a new one.
+const HOST_SILENT_MS = 60 * 1000;
+
+// A connection whose other end is dead may throw when it is used: that must not stop the others
+const say = (ws, message) => {
+  try {
+    ws.send(message);
+    return true;
+  } catch (e) {
+    return false;
+  }
+};
+const shut = (ws, code, reason) => {
+  try {
+    ws.close(code, reason);
+  } catch (e) {
+    // closed already
+  }
+};
 
 function randomCode() {
   const bytes = crypto.getRandomValues(new Uint8Array(CODE_LENGTH));
@@ -96,15 +116,28 @@ export class Room extends DurableObject {
     this.ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("PING", "PONG"));
   }
 
+  // A connection that was closed from here stays listed until its other end answers the goodbye, and
+  // a dead connection never does. Only those that are still open count.
+  live(tag) {
+    return this.ctx.getWebSockets(tag).filter((ws) => ws.readyState === 1);
+  }
+
+  // The host's connection: the newest one that was not put aside for a new one
   host() {
-    return this.ctx.getWebSockets("host")[0];
+    const hosts = this.live("host").filter((ws) => !(ws.deserializeAttachment() || {}).replaced);
+    return hosts[hosts.length - 1];
   }
 
   // A host whose connection died without a goodbye: it used to ask "PING" and has stopped.
   // A host of an older version of the game never asks, and cannot be judged this way.
   hostIsSilent(host) {
     const lastAsked = host && this.ctx.getWebSocketAutoResponseTimestamp(host);
-    return !!lastAsked && Date.now() - lastAsked.getTime() > HOST_SILENT_MS;
+    if (!lastAsked) {
+      return false; // an older game, which does not ask: no way to tell
+    }
+    // A host that is busy sending the city does not ask meanwhile: what it sends counts as well
+    const lastSign = Math.max(lastAsked.getTime(), this.hostSpokeAt || 0);
+    return Date.now() - lastSign > HOST_SILENT_MS;
   }
 
   async noteHostGone(room) {
@@ -112,8 +145,8 @@ export class Room extends DurableObject {
     await this.ctx.storage.put("room", room);
     await this.ctx.storage.setAlarm(Date.now() + HOST_GRACE_MS + 5000);
     // The joiners notice at once, and try to come back for as long as the room waits for its host
-    for (const joiner of this.ctx.getWebSockets("joiner")) {
-      joiner.close(4001, "the host is gone");
+    for (const joiner of this.live("joiner")) {
+      shut(joiner, 4001, "the host is gone");
     }
   }
 
@@ -133,7 +166,7 @@ export class Room extends DurableObject {
     if (room && host && this.hostIsSilent(host)) {
       // Nobody is behind this connection any more: the room waits for its host, as after a goodbye
       host.serializeAttachment({ host: true, replaced: true });
-      host.close(4004, "the host stopped answering");
+      shut(host, 4004, "the host stopped answering");
       host = undefined;
       await this.noteHostGone(room);
     }
@@ -145,7 +178,7 @@ export class Room extends DurableObject {
       }
       // Whoever is still connected from an older room with this code goes
       for (const old of this.ctx.getWebSockets()) {
-        old.close(4001, "the room is gone");
+        shut(old, 4001, "the room is gone");
       }
       room = { code, token: randomToken(), nextId: 1, hostLostAt: 0 };
       await this.ctx.storage.put("room", room);
@@ -158,11 +191,11 @@ export class Room extends DurableObject {
       }
       if (host) {
         host.serializeAttachment({ host: true, replaced: true });
-        host.close(4002, "replaced by a new connection of the host");
+        shut(host, 4002, "replaced by a new connection of the host");
       }
       // Whoever was in the room talked to the old connection of the host: they come in again
-      for (const joiner of this.ctx.getWebSockets("joiner")) {
-        joiner.close(4001, "the host came back on a new connection");
+      for (const joiner of this.live("joiner")) {
+        shut(joiner, 4001, "the host came back on a new connection");
       }
       room.hostLostAt = 0;
       await this.ctx.storage.put("room", room);
@@ -176,17 +209,19 @@ export class Room extends DurableObject {
       if (!host) {
         return plain("the host of this game is not connected right now", 503);
       }
-      if (this.ctx.getWebSockets("joiner").length >= MAX_JOINERS) {
+      if (this.live("joiner").length >= MAX_JOINERS) {
         return plain("this game is full", 409);
       }
       const id = room.nextId;
       room.nextId = id >= 250 ? 1 : id + 1;
       await this.ctx.storage.put("room", room);
+      if (!say(host, "JOIN " + id)) {
+        return plain("the host of this game is not connected right now", 503);
+      }
       const pair = new WebSocketPair();
       this.ctx.acceptWebSocket(pair[1], ["joiner", "j" + id]);
       pair[1].serializeAttachment({ id });
       pair[1].send("OK");
-      host.send("JOIN " + id);
       return new Response(null, { status: 101, webSocket: pair[0] });
     }
     return plain("not found", 404);
@@ -195,11 +230,12 @@ export class Room extends DurableObject {
   async webSocketMessage(ws, message) {
     const who = ws.deserializeAttachment() || {};
     if (who.host) {
+      this.hostSpokeAt = Date.now();
       if (typeof message === "string") {
         const drop = /^DROP (\d+)$/.exec(message);
         if (drop) {
-          for (const joiner of this.ctx.getWebSockets("j" + drop[1])) {
-            joiner.close(4003, "the host closed this connection");
+          for (const joiner of this.live("j" + drop[1])) {
+            shut(joiner, 4003, "the host closed this connection");
           }
         }
         return;
@@ -208,8 +244,8 @@ export class Room extends DurableObject {
         return;
       }
       const bytes = new Uint8Array(message);
-      for (const joiner of this.ctx.getWebSockets("j" + bytes[0])) {
-        joiner.send(bytes.subarray(1));
+      for (const joiner of this.live("j" + bytes[0])) {
+        say(joiner, bytes.subarray(1));
       }
       return;
     }
@@ -221,7 +257,7 @@ export class Room extends DurableObject {
       const bytes = new Uint8Array(message.byteLength + 1);
       bytes[0] = who.id;
       bytes.set(new Uint8Array(message), 1);
-      host.send(bytes);
+      say(host, bytes);
     }
   }
 
@@ -238,7 +274,7 @@ export class Room extends DurableObject {
     } else if (who.id) {
       const host = this.host();
       if (host) {
-        host.send("LEFT " + who.id);
+        say(host, "LEFT " + who.id);
       }
     }
   }
@@ -260,7 +296,7 @@ export class Room extends DurableObject {
     const room = await this.ctx.storage.get("room");
     if (room && !this.host() && Date.now() - (room.hostLostAt || 0) >= HOST_GRACE_MS) {
       for (const ws of this.ctx.getWebSockets()) {
-        ws.close(4001, "the room is gone");
+        shut(ws, 4001, "the room is gone");
       }
       await this.ctx.storage.deleteAll();
     }

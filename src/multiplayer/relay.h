@@ -67,10 +67,16 @@ const char *multiplayer_relay_room_code(const multiplayer_relay_room *room);
 int multiplayer_relay_room_is_open(multiplayer_relay_room *room);
 
 /**
+ * @return Why the host's connection to the relay ended, in a few words for the log
+ */
+const char *multiplayer_relay_room_end_reason(multiplayer_relay_room *room);
+
+/**
  * Brings a host whose connection to the relay dropped back to its room, with the same code.
  * The connections of the players who were in the room are gone: they join again by themselves.
- * @return 1 if the host is back, 0 if the relay could not be reached (try again later),
- *         -1 if the relay has given up the room (open a new one)
+ * The try runs beside the game, which is not held up: call this in every frame while it returns 2.
+ * @return 2 while the try is under way, 1 if the host is back, 0 if the relay could not be reached
+ *         (try again later), -1 if the relay has given up the room (open a new one)
  */
 int multiplayer_relay_resume_room(multiplayer_relay_room *room, int timeout_ms);
 
@@ -103,5 +109,20 @@ void multiplayer_relay_close_room(multiplayer_relay_room *room);
  * @return Connection to the host, or 0
  */
 multiplayer_connection *multiplayer_relay_join(const char *code, int timeout_ms, multiplayer_relay_error *error);
+
+/**
+ * Joins a room like multiplayer_relay_join, without holding the game up: the try runs beside the game.
+ * Call it in every frame until it returns 1.
+ * @param connection The connection once the try is over, or 0 if it failed
+ * @param error Why it failed
+ * @return 0 while the try is under way, 1 when it is over
+ */
+int multiplayer_relay_join_beside_game(const char *code, int timeout_ms, multiplayer_connection **connection,
+    multiplayer_relay_error *error);
+
+/**
+ * Gives up a try of multiplayer_relay_join_beside_game that is under way
+ */
+void multiplayer_relay_forget_join_beside_game(void);
 
 #endif // MULTIPLAYER_RELAY_H

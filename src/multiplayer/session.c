@@ -1093,13 +1093,17 @@ static void host_look_after_room(time_millis now)
         // The first try to get the room back follows at once
         data.host.room_is_lost = 1;
         data.host.room_next_try = now;
-        session_log("lost the connection to the relay, room %s waits", multiplayer_relay_room_code(data.host.room));
+        session_log("lost the connection to the relay (%s), room %s waits",
+            multiplayer_relay_room_end_reason(data.host.room), multiplayer_relay_room_code(data.host.room));
         return;
     }
     if (now < data.host.room_next_try) {
         return;
     }
     int back = multiplayer_relay_resume_room(data.host.room, ROOM_RETRY_TIMEOUT_MS);
+    if (back == 2) {
+        return; // the try runs beside the game: asked again in the next frame
+    }
     if (back > 0) {
         data.host.room_is_lost = 0;
         session_log("back in room %s", multiplayer_relay_room_code(data.host.room));
@@ -1935,6 +1939,28 @@ static void client_send_control_changes(time_millis now)
 
 static multiplayer_relay_error last_join_error;
 
+// For the tests: how long the game stood still between two frames while the city was open. Getting a
+// connection back must not hold the game up.
+static struct {
+    time_millis last_frame;
+    int longest_ms;
+    int over_a_second;
+} frame_gaps;
+
+static void note_frame_gap(time_millis now)
+{
+    if (data.have_state && frame_gaps.last_frame) {
+        int gap = (int) (now - frame_gaps.last_frame);
+        if (gap > frame_gaps.longest_ms) {
+            frame_gaps.longest_ms = gap;
+        }
+        if (gap > 1000) {
+            frame_gaps.over_a_second++;
+        }
+    }
+    frame_gaps.last_frame = data.have_state ? now : 0;
+}
+
 // Reaches the host: at its address, or through the relay when the address holds a room code
 static multiplayer_connection *connect_to_host(const char *address, int port, int timeout_ms)
 {
@@ -1983,8 +2009,18 @@ static void client_try_to_rejoin(time_millis now)
     if (now < data.client.rejoin_next_try) {
         return;
     }
-    multiplayer_connection *connection = connect_to_host(data.client.address, data.client.port,
-        REJOIN_CONNECT_TIMEOUT_MS);
+    multiplayer_connection *connection = 0;
+    size_t prefix = strlen(ROOM_ADDRESS_PREFIX);
+    if (strncmp(data.client.address, ROOM_ADDRESS_PREFIX, prefix) == 0) {
+        // Through the relay a try can take seconds when the line does not answer: it runs beside the
+        // game, so that the window stays alive meanwhile
+        if (!multiplayer_relay_join_beside_game(data.client.address + prefix, RELAY_CONNECT_TIMEOUT_MS / 2,
+            &connection, &last_join_error)) {
+            return;
+        }
+    } else {
+        connection = connect_to_host(data.client.address, data.client.port, REJOIN_CONNECT_TIMEOUT_MS);
+    }
     if (!connection) {
         data.client.rejoin_next_try = time_get_millis() + REJOIN_TRY_INTERVAL_MS;
         return;
@@ -3052,6 +3088,8 @@ static void run_test_hooks(time_millis now)
         multiplayer_command_get_build_counts(&builds_executed, &builds_completed);
         session_log("TEST: time is up. tick %u, snapshot %u, %d snapshots sent, %d players",
             data.sim_tick, data.epoch, data.num_resyncs, multiplayer_session_num_players());
+        session_log("TEST: the longest wait between two frames in the city was %d ms, %d waits were over a second",
+            frame_gaps.longest_ms, frame_gaps.over_a_second);
         session_log("TEST: sent %d build orders and %d map turns. Of the %d build orders from all players, "
             "%d were carried out here", data.test.builds_sent, data.test.rotations_sent,
             builds_executed, builds_completed);
@@ -3239,6 +3277,7 @@ void multiplayer_session_stop(void)
         multiplayer_relay_close_room(data.host.room);
         memset(&data.host, 0, sizeof(data.host));
     } else if (data.role == MULTIPLAYER_ROLE_CLIENT) {
+        multiplayer_relay_forget_join_beside_game();
         multiplayer_socket_close(data.client.connection);
         memset(&data.client, 0, sizeof(data.client));
         config_clear_overrides();
@@ -3403,6 +3442,7 @@ void multiplayer_session_report_start_failure(int was_joining)
 void multiplayer_session_update(void)
 {
     time_millis now = time_get_millis();
+    note_frame_gap(now);
     if (editor_is_active()) {
         session_log("the map editor cannot be used in a co-op game");
         multiplayer_session_stop();
