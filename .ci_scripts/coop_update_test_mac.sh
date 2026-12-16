@@ -80,7 +80,13 @@ printf 'release=%s\nmac=update-mac.zip\nmac_size=%s\nwindows=update-windows.zip\
 echo "        the download is $size bytes"
 (cd "$T/server" && exec python3 -m http.server $PORT --bind 127.0.0.1 > "$T/server.log" 2>&1) &
 server=$!
-sleep 2
+# The web server needs a moment to start, a long moment on a slow machine: wait until it answers
+for attempt in $(seq 1 60); do
+    if curl -fsS --max-time 2 "${URL}version.txt" > /dev/null 2>&1; then
+        break
+    fi
+    sleep 1
+done
 check "$(curl -fsS "${URL}version.txt" | head -1)" "release=$next_release" "the download place on this computer answers"
 
 # --- 1. looking for an update ---
