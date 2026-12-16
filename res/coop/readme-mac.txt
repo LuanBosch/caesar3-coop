@@ -181,10 +181,13 @@ HOW CO-OP WORKS
   fort. You can lend a legion to another player: click the legion, then the
   sign "Lend this legion" on top of its window. Click it again to pass it on
   or to take it back.
-- Colours: every player has a colour, and the roofs of a player's buildings
-  have that colour: blue, green, gold or purple instead of red tiles. Under
-  a building without a roof the ground has a touch of the colour. The Co-op
-  menu shows who has which colour.
+- Colours: every player has a colour: blue, green, gold or purple. The roofs
+  of a player's buildings have that colour instead of red tiles, and so
+  have the flags and banners on them. The soldiers of a player wear it,
+  and their standards carry it. The small map in the corner shows every
+  building and soldier in the colour of its player. Under a building
+  without a roof the ground has a touch of the colour. The Co-op menu
+  shows who has which colour.
 - Talking: press Enter to type a message to the other players. Press M to
   show them the place under your mouse: it lights up on their map. Press G
   to jump to the place somebody showed you, or to where enemies attack.

@@ -2511,7 +2511,7 @@ static void test_shots_step(void)
     }
     // A mouse that rests on the edge of the window would scroll the map away under the pictures
     mouse_set_position(screen_width() / 2, screen_height() / 2);
-    if (stage >= 29 || now - started < (time_millis) (12000 + stage * 2000)) {
+    if (stage >= 31 || now - started < (time_millis) (12000 + stage * 2000)) {
         return;
     }
     building *b;
@@ -2605,11 +2605,25 @@ static void test_shots_step(void)
             window_multiplayer_lobby_show();
             break;
         case 28:
+            // The map where the first legion stands: the soldiers and their standard, in their player's colour
+            window_city_show();
+            for (int i = 1; i < formation_count(); i++) {
+                const formation *m = formation_get(i);
+                if (m->in_use && m->is_legion) {
+                    city_view_go_to_grid_offset(map_grid_offset(m->x_home, m->y_home));
+                    session_log("TEST: picture of legion %d of player %d at its fort", i,
+                        multiplayer_players_owner_of_legion(m));
+                    break;
+                }
+            }
+            break;
+        case 30:
             window_city_show();
             break;
         case 23:
         case 25:
         case 27:
+        case 29:
         case 1:
         case 3:
         case 5:

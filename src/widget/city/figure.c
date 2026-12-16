@@ -5,7 +5,22 @@
 #include "figure/image.h"
 #include "figuretype/editor.h"
 #include "graphics/image.h"
+#include "graphics/renderer.h"
 #include "graphics/text.h"
+#include "multiplayer/feed.h"
+#include "multiplayer/players.h"
+#include "multiplayer/session.h"
+
+// Co-op: the soldiers of a player and the standards of that player's legions wear the player's colour
+// where they would wear red. 0 for everybody else.
+static color_t team_color_of_figure(const figure *f)
+{
+    if (!multiplayer_session_is_active() || !multiplayer_players_show_town_colors() ||
+        (!figure_is_legion(f) && f->type != FIGURE_FORT_STANDARD) || f->formation_id <= 0) {
+        return 0;
+    }
+    return multiplayer_feed_roof_color(multiplayer_players_owner_of_legion(formation_get(f->formation_id)));
+}
 
 static color_t get_highlight_mask(int highlight_mask)
 {
@@ -123,6 +138,10 @@ static void draw_fort_standard(const figure *f, int x, int y, float scale)
         // flag
         int flag_height = image_get(f->cart_image_id)->height;
         image_draw(f->cart_image_id, x, y - flag_height, COLOR_MASK_NONE, scale);
+        color_t team_color = team_color_of_figure(f);
+        if (team_color) {
+            image_draw_team_color(f->cart_image_id, x, y - flag_height, team_color, scale, TEAM_COLOR_CLOTH);
+        }
         // top icon
         int icon_image_id = formation_get(f->formation_id)->legion_flag_id;
         image_draw(icon_image_id, x, y - image_get(icon_image_id)->height - flag_height, COLOR_MASK_NONE, scale);
@@ -294,6 +313,10 @@ static void draw_figure(const figure *f, int x, int y, float scale, int highligh
         } else {
 
             image_draw(f->image_id, x, y, color_mask, scale);
+            color_t team_color = team_color_of_figure(f);
+            if (team_color) {
+                image_draw_team_color(f->image_id, x, y, team_color, scale, TEAM_COLOR_CLOTH);
+            }
         }
     }
 }

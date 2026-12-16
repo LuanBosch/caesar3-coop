@@ -34,8 +34,8 @@ void image_draw_isometric_top_from_draw_tile(int image_id, int x, int y, color_t
  */
 void image_draw_isometric_footprint_team_color_from_draw_tile(int image_id, int x, int y, color_t color, float scale);
 void image_draw_isometric_top_team_color_from_draw_tile(int image_id, int x, int y, color_t color, float scale);
-/** The same for a picture that is drawn with image_draw */
-void image_draw_team_color(int image_id, int x, int y, color_t color, float scale);
+/** The same for a picture that is drawn with image_draw. parts: TEAM_COLOR_ROOF, TEAM_COLOR_CLOTH or both */
+void image_draw_team_color(int image_id, int x, int y, color_t color, float scale, int parts);
 /** Whether the picture of a building, its footprint or its top, has a roof that takes a player's colour */
 int image_has_team_color(int image_id);
 void image_draw_set_isometric_top_from_draw_tile(int image_id, int x, int y, color_t color_mask, float scale);

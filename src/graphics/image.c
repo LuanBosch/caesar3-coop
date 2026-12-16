@@ -246,7 +246,7 @@ void image_draw_isometric_footprint_team_color_from_draw_tile(int image_id, int 
     const image *img = image_get(image_id);
     int num_tiles = (img->width + 2) / (FOOTPRINT_WIDTH + 2);
     y -= FOOTPRINT_HALF_HEIGHT * (num_tiles - 1);
-    graphics_renderer()->draw_team_color(img, x, y, color, scale);
+    graphics_renderer()->draw_team_color(img, x, y, color, scale, TEAM_COLOR_ROOF | TEAM_COLOR_CLOTH);
 }
 
 void image_draw_isometric_top_team_color_from_draw_tile(int image_id, int x, int y, color_t color, float scale)
@@ -256,13 +256,13 @@ void image_draw_isometric_top_team_color_from_draw_tile(int image_id, int x, int
         return;
     }
     y -= img->top->original.height - FOOTPRINT_HALF_HEIGHT;
-    graphics_renderer()->draw_team_color(img->top, x, y, color, scale);
+    graphics_renderer()->draw_team_color(img->top, x, y, color, scale, TEAM_COLOR_ROOF | TEAM_COLOR_CLOTH);
 }
 
-void image_draw_team_color(int image_id, int x, int y, color_t color, float scale)
+void image_draw_team_color(int image_id, int x, int y, color_t color, float scale, int parts)
 {
     if (graphics_renderer()->draw_team_color) {
-        graphics_renderer()->draw_team_color(image_get(image_id), x, y, color, scale);
+        graphics_renderer()->draw_team_color(image_get(image_id), x, y, color, scale, parts);
     }
 }
 
@@ -272,7 +272,9 @@ int image_has_team_color(int image_id)
         return 0;
     }
     const image *img = image_get(image_id);
-    return graphics_renderer()->has_team_color(img) || (img->top && graphics_renderer()->has_team_color(img->top));
+    int parts = TEAM_COLOR_ROOF | TEAM_COLOR_CLOTH;
+    return graphics_renderer()->has_team_color(img, parts) ||
+        (img->top && graphics_renderer()->has_team_color(img->top, parts));
 }
 
 void image_draw_isometric_top(int image_id, int x, int y, color_t color_mask, float scale)

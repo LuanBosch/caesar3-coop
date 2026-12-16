@@ -33,6 +33,9 @@ typedef enum {
     IMAGE_FILTER_LINEAR = 1
 } image_filter;
 
+#define TEAM_COLOR_ROOF 1
+#define TEAM_COLOR_CLOTH 2
+
 typedef struct {
     atlas_type type;
     int num_images;
@@ -59,12 +62,13 @@ typedef struct {
         float scale_x, float scale_y, double angle, int disable_coord_scaling);
     void (*draw_silhouette)(const image *img, int x, int y, color_t color, float scale);
     /**
-     * Co-op: draws the roof tiles of a building picture in the given colour, on top of the picture itself,
-     * so that a building shows whose it is. May be 0 in a renderer that cannot do it.
+     * Co-op: draws the parts of a picture that show whose it is in the given colour, on top of the picture
+     * itself. parts says which: TEAM_COLOR_ROOF (roof tiles), TEAM_COLOR_CLOTH (the red of uniforms, flags
+     * and banners) or both. May be 0 in a renderer that cannot do it.
      */
-    void (*draw_team_color)(const image *img, int x, int y, color_t color, float scale);
-    /** Whether a picture has roof tiles that draw_team_color colours; 1 also while that is not known yet */
-    int (*has_team_color)(const image *img);
+    void (*draw_team_color)(const image *img, int x, int y, color_t color, float scale, int parts);
+    /** Whether a picture has such parts; 1 also while that is not known yet */
+    int (*has_team_color)(const image *img, int parts);
 
     void (*create_custom_image)(custom_image_type type, int width, int height, int is_yuv);
     int (*has_custom_image)(custom_image_type type);

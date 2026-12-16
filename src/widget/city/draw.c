@@ -1077,7 +1077,8 @@ static void draw_warehouse_ornaments(int x, int y, color_t color_mask, color_t t
     image_draw(image_group(GROUP_BUILDING_WAREHOUSE) + 17, x - 4, y - 42, color_mask, draw_context.scale);
     if (team_color) {
         // The roof of the tower is this picture
-        image_draw_team_color(image_group(GROUP_BUILDING_WAREHOUSE) + 17, x - 4, y - 42, team_color, draw_context.scale);
+        image_draw_team_color(image_group(GROUP_BUILDING_WAREHOUSE) + 17, x - 4, y - 42, team_color,
+            draw_context.scale, TEAM_COLOR_ROOF | TEAM_COLOR_CLOTH);
     }
 }
 
@@ -1094,7 +1095,7 @@ static void draw_granary_stores(const image *img, const building *b, int x, int 
             image_draw_team_color(image_group(GROUP_BUILDING_GRANARY) + 1,
                 x + img->animation->sprite_offset_x,
                 y + 60 + img->animation->sprite_offset_y - img->height,
-                team_color, draw_context.scale);
+                team_color, draw_context.scale, TEAM_COLOR_ROOF | TEAM_COLOR_CLOTH);
         }
     }
     // Less free space means more food stored (granary fills up)
@@ -1183,13 +1184,15 @@ static void draw_animation(int x, int y, int grid_offset)
                         x + img->animation->sprite_offset_x,
                         y + img->animation->sprite_offset_y - y_offset,
                         color_mask, draw_context.scale);
-                    // Some moving parts are drawn over the roof and have the roof in them: a flag on it, say
-                    color_t team_color = is_plain(color_mask) && has_roof_in_animation(b->type) ? team_color_of(b) : 0;
+                    // The moving part of a picture: its flags and banners take the player's colour, and for
+                    // the few buildings whose moving part is drawn over the roof and has the roof in it, that too
+                    color_t team_color = is_plain(color_mask) ? team_color_of(b) : 0;
                     if (team_color) {
                         image_draw_team_color(image_id + img->animation->start_offset + animation_offset,
                             x + img->animation->sprite_offset_x,
                             y + img->animation->sprite_offset_y - y_offset,
-                            team_color, draw_context.scale);
+                            team_color, draw_context.scale,
+                            has_roof_in_animation(b->type) ? TEAM_COLOR_ROOF | TEAM_COLOR_CLOTH : TEAM_COLOR_CLOTH);
                     }
                 }
                 if (b->type == BUILDING_COLOSSEUM) {
@@ -1243,6 +1246,11 @@ static void draw_animation(int x, int y, int grid_offset)
                 }
             }
             image_draw(image_id, x + 81, y + 5, color_mask, draw_context.scale);
+            // The flag in the middle of the fort
+            color_t team_color = is_plain(color_mask) ? team_color_of(b) : 0;
+            if (team_color) {
+                image_draw_team_color(image_id, x + 81, y + 5, team_color, draw_context.scale, TEAM_COLOR_CLOTH);
+            }
         }
     } else if (b->type == BUILDING_GATEHOUSE && should_draw) {
         int xy = map_property_multi_tile_xy(grid_offset);

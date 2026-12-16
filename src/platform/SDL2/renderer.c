@@ -75,14 +75,15 @@ typedef struct silhouette_texture {
 // who owns the building: as bright as the roof tiles where the roof is, see-through everywhere else.
 typedef struct team_color_texture {
     const image *img;
-    SDL_Texture *texture; // 0 if the picture has no roof to colour
+    int parts;            // TEAM_COLOR_ROOF, TEAM_COLOR_CLOTH or both
+    SDL_Texture *texture; // 0 if the picture has nothing of it to colour
     struct team_color_texture *next;
 } team_color_texture;
 
 #define TEAM_COLOR_BUCKETS 256
 // The roof of a picture is looked for the first time the picture is drawn for a player.
 // Only so many in one frame, so that a city that comes into view does not make the game stutter.
-#define MAX_TEAM_COLOR_TEXTURES_PER_FRAME 16
+#define MAX_TEAM_COLOR_TEXTURES_PER_FRAME 24
 // A picture with fewer roof pixels than this has no roof: a few stray pixels are left alone
 #define MIN_TEAM_COLOR_PIXELS 24
 
@@ -1050,14 +1051,30 @@ static int roof_tile_strength(int r, int g, int b)
     return strength;
 }
 
-static SDL_Texture *get_team_color_texture(const image *img)
+// How much a pixel is the red of a uniform, a flag or a banner, from 0 to 255: a pure, strong red.
+// Skin, wood and flames are more orange, and never this strong.
+static int red_cloth_strength(int r, int g, int b)
+{
+    int min = g < b ? g : b;
+    if (r < 60 || r < g || r < b || r == min) {
+        return 0;
+    }
+    int saturation = (r - min) * 255 / r;
+    int hue = 60 * (g - b) / (r - min); // in degrees: 0 is red, below it the red leans to purple
+    if (saturation < 209 || hue < -18 || hue > 9) {
+        return 0;
+    }
+    return 255;
+}
+
+static SDL_Texture *get_team_color_texture(const image *img, int parts)
 {
     if (data.paused || img->width <= 0 || img->height <= 0) {
         return 0;
     }
     unsigned int bucket = (unsigned int) (((uintptr_t) img >> 4) % TEAM_COLOR_BUCKETS);
     for (team_color_texture *entry = data.team_colors[bucket]; entry; entry = entry->next) {
-        if (entry->img == img) {
+        if (entry->img == img && entry->parts == parts) {
             return entry->texture;
         }
     }
@@ -1114,10 +1131,18 @@ static SDL_Texture *get_team_color_texture(const image *img)
     for (int y = 0; was_read && y < img->height; y++) {
         uint8_t *pixel = (uint8_t *) surface->pixels + y * surface->pitch;
         for (int x = 0; x < img->width; x++, pixel += 4) {
-            int strength = pixel[3] >= 128 ? roof_tile_strength(pixel[0], pixel[1], pixel[2]) : 0;
+            int strength = 0;
+            // As bright as the pixel was: for these reds that is the red itself. Cloth is a darker red
+            // than a roof in the sun, so it is lifted more.
+            int brightness = pixel[0] + pixel[0] / 12;
+            if (pixel[3] >= 128 && (parts & TEAM_COLOR_ROOF)) {
+                strength = roof_tile_strength(pixel[0], pixel[1], pixel[2]);
+            }
+            if (!strength && pixel[3] >= 128 && (parts & TEAM_COLOR_CLOTH)) {
+                strength = red_cloth_strength(pixel[0], pixel[1], pixel[2]);
+                brightness = pixel[0] + pixel[0] / 4;
+            }
             if (strength) {
-                // The brightest of red, green and blue: for a roof tile that is its red
-                int brightness = pixel[0] + pixel[0] / 12;
                 pixel[0] = pixel[1] = pixel[2] = (uint8_t) (brightness > 255 ? 255 : brightness);
                 pixel[3] = (uint8_t) strength;
                 roof_pixels++;
@@ -1127,7 +1152,8 @@ static SDL_Texture *get_team_color_texture(const image *img)
         }
     }
     SDL_Texture *texture = 0;
-    if (roof_pixels >= MIN_TEAM_COLOR_PIXELS) {
+    // A soldier is small: a few pixels of red are all of the uniform
+    if (roof_pixels >= (parts == TEAM_COLOR_CLOTH ? 3 : MIN_TEAM_COLOR_PIXELS)) {
         texture = SDL_CreateTextureFromSurface(data.renderer, surface);
         if (texture) {
             SDL_SetTextureBlendMode(texture, SDL_BLENDMODE_BLEND);
@@ -1145,29 +1171,30 @@ static SDL_Texture *get_team_color_texture(const image *img)
         return 0;
     }
     entry->img = img;
+    entry->parts = parts;
     entry->texture = texture;
     entry->next = data.team_colors[bucket];
     data.team_colors[bucket] = entry;
     return texture;
 }
 
-static int has_team_color_texture(const image *img)
+static int has_team_color_texture(const image *img, int parts)
 {
-    if (get_team_color_texture(img)) {
+    if (get_team_color_texture(img, parts)) {
         return 1;
     }
     unsigned int bucket = (unsigned int) (((uintptr_t) img >> 4) % TEAM_COLOR_BUCKETS);
     for (team_color_texture *entry = data.team_colors[bucket]; entry; entry = entry->next) {
-        if (entry->img == img) {
-            return 0; // looked at: no roof
+        if (entry->img == img && entry->parts == parts) {
+            return 0; // looked at: nothing to colour
         }
     }
     return 1; // not looked at yet
 }
 
-static void draw_team_color_texture(const image *img, int x, int y, color_t color, float scale)
+static void draw_team_color_texture(const image *img, int x, int y, color_t color, float scale, int parts)
 {
-    SDL_Texture *texture = get_team_color_texture(img);
+    SDL_Texture *texture = get_team_color_texture(img, parts);
     if (!texture) {
         return;
     }

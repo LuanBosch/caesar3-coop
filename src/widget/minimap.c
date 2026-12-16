@@ -16,6 +16,8 @@
 #include "map/property.h"
 #include "map/random.h"
 #include "map/terrain.h"
+#include "multiplayer/players.h"
+#include "multiplayer/session.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -28,7 +30,10 @@ enum {
     FIGURE_COLOR_WOLF = 4,
     FIGURE_COLOR_TRADE_CARAVAN = 5,
     FIGURE_COLOR_TRADE_SHIP = 6,
+    // Co-op: the soldiers of a player, in that player's colour. The number of the player is added.
+    FIGURE_COLOR_PLAYER_SOLDIER = 16,
 };
+
 
 typedef struct {
     color_t left;
@@ -118,6 +123,19 @@ static const tile_color_climate_variants CLIMATE_VARIANTS[3] = {
         .highway = {0xffb3aba3, 0xff9a8171},
     }
 };
+
+// Co-op: the buildings of every player in that player's colour
+static const building_tile_color PLAYER_BUILDING_COLORS[MULTIPLAYER_SEATS] = {
+    {.edges = {0xffa9cbff, 0xff2a5fc4}, .center = {0xff4f8fff, 0xff3f7fe6} }, // blue
+    {.edges = {0xffa8e8b8, 0xff237a3a}, .center = {0xff55c873, 0xff3fae5a} }, // green
+    {.edges = {0xfffff0a8, 0xffa8820f}, .center = {0xfff5d04e, 0xffe8bd30} }, // gold
+    {.edges = {0xffdcc2ff, 0xff6a36a8}, .center = {0xffb07af0, 0xff9a5fd6} }  // purple
+};
+
+static int shows_player_colors(void)
+{
+    return multiplayer_session_is_active() && multiplayer_players_show_town_colors();
+}
 
 static struct {
     color_t soldier;
@@ -282,8 +300,13 @@ static int has_figure_color(figure *f)
 {
     int type = f->type;
     if (figure_is_legion(f)) {
-        return formation_get_selected() == f->formation_id ?
-            FIGURE_COLOR_SELECTED_SOLDIER : FIGURE_COLOR_SOLDIER;
+        if (formation_get_selected() == f->formation_id) {
+            return FIGURE_COLOR_SELECTED_SOLDIER;
+        }
+        if (shows_player_colors()) {
+            return FIGURE_COLOR_PLAYER_SOLDIER + multiplayer_players_owner_of_legion(formation_get(f->formation_id));
+        }
+        return FIGURE_COLOR_SOLDIER;
     }
     if (figure_is_enemy(f)) {
         return FIGURE_COLOR_ENEMY;
@@ -327,7 +350,10 @@ static int draw_figure(int x_view, int y_view, int grid_offset)
         return 0;
     }
     color_t color = minimap_colors.wolf;
-    if (color_type == FIGURE_COLOR_SOLDIER) {
+    if (color_type >= FIGURE_COLOR_PLAYER_SOLDIER) {
+        // A soldier is one dot, in the strongest tone of the player's colour
+        color = PLAYER_BUILDING_COLORS[(color_type - FIGURE_COLOR_PLAYER_SOLDIER) % MULTIPLAYER_SEATS].center.left;
+    } else if (color_type == FIGURE_COLOR_SOLDIER) {
         color = minimap_colors.soldier;
     } else if (color_type == FIGURE_COLOR_SELECTED_SOLDIER) {
         color = minimap_colors.selected_soldier;
@@ -393,12 +419,18 @@ static void draw_building(int x_offset, int y_offset, int grid_offset)
         } else if (building_is_aesthetic(b->type)) {
             colors = &minimap_colors.aesthetics;
         }
+        if (shows_player_colors() && b->type != BUILDING_NONE && multiplayer_players_has_owner(b)) {
+            colors = &PLAYER_BUILDING_COLORS[multiplayer_players_owner_of(b)];
+        }
     }
     if (size == 1) {
         // The 1x1 house image is inverted for some reason
         if (colors == &minimap_colors.house) {
             draw_pixel(x_offset, y_offset, colors->center.right);
             draw_pixel(x_offset + 1, y_offset, colors->center.left);
+        } else if (colors >= PLAYER_BUILDING_COLORS && colors < PLAYER_BUILDING_COLORS + MULTIPLAYER_SEATS) {
+            // The colour of a player is in the middle tones: the edge tones alone would look washed out
+            draw_tile(x_offset, y_offset, &colors->center);
         } else {
             draw_tile(x_offset, y_offset, &colors->edges);
         }
