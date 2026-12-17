@@ -522,6 +522,15 @@ static void set_definition_for_action(hotkey_action action, hotkey_definition *d
         case HOTKEY_CLOSE:
             def->action = &data.hotkey_state.close_pressed;
             break;
+        case HOTKEY_COOP_CHAT:
+            def->action = &data.hotkey_state.coop_chat;
+            break;
+        case HOTKEY_COOP_MARK_PLACE:
+            def->action = &data.hotkey_state.coop_mark_place;
+            break;
+        case HOTKEY_COOP_GO_TO_PLACE:
+            def->action = &data.hotkey_state.coop_go_to_place;
+            break;
         default:
             def->action = 0;
     }
@@ -669,15 +678,6 @@ void hotkey_key_pressed(key_type key, key_modifier_type modifiers, int repeat)
     if (key == KEY_TYPE_NONE) {
         return;
     }
-    // Two keys of the co-op game. They are not in the list of hotkeys a player can change, so that
-    // a list saved by an earlier version does not leave them without a key.
-    if (!repeat && modifiers == KEY_MOD_NONE) {
-        if (key == KEY_TYPE_M) {
-            data.hotkey_state.coop_mark_place = 1;
-        } else if (key == KEY_TYPE_G) {
-            data.hotkey_state.coop_go_to_place = 1;
-        }
-    }
     int found_action = 0;
     for (int i = 0; i < data.num_definitions; i++) {
         hotkey_definition *def = &data.definitions[i];
@@ -711,18 +711,17 @@ void hotkey_key_released(key_type key, key_modifier_type modifiers)
 {
     data.modifiers = modifiers;
 
+    // A scroll key that was held down when the window for setting a hotkey opened is let go all the same
+    if (key != KEY_TYPE_NONE) {
+        for (int i = 0; i < data.num_arrows; i++) {
+            arrow_definition *arrow = &data.arrows[i];
+            if (arrow->key == key) {
+                arrow->action(0);
+            }
+        }
+    }
     if (window_is(WINDOW_HOTKEY_EDITOR)) {
         window_hotkey_editor_key_released(key, modifiers);
-        return;
-    }
-    if (key == KEY_TYPE_NONE) {
-        return;
-    }
-    for (int i = 0; i < data.num_arrows; i++) {
-        arrow_definition *arrow = &data.arrows[i];
-        if (arrow->key == key) {
-            arrow->action(0);
-        }
     }
 }
 

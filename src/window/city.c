@@ -744,9 +744,10 @@ static void set_construction_building_type(building_type type, int rotation)
 static void handle_hotkeys(const hotkeys *h)
 {
     if (multiplayer_session_is_active()) {
-        // Enter opens the line for a chat message, M shows the others the place under the mouse,
-        // G goes to the place of the newest marker or alarm
-        if (h->enter_pressed) {
+        // The keys of the co-op game, as the player has set them (Enter, M and G to start with): the line
+        // for a chat message, showing the others the place under the mouse, going to the newest marker
+        // or alarm
+        if (h->coop_chat) {
             window_multiplayer_chat_show();
             return;
         }

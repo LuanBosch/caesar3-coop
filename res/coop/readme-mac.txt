@@ -202,6 +202,16 @@ HOW CO-OP WORKS
   show them the place under your mouse: it lights up on their map. Press G
   to jump to the place somebody showed you, or to where enemies attack.
   Messages, what the others build and alarms appear at the bottom left.
+- Moving around the map: push the mouse against the top, bottom, left or
+  right edge of the screen, or use the arrow keys or W, A, S and D. The
+  water overlay is now on Shift+W and the damage overlay on Shift+D.
+- Your own keys: every key above, and every other hotkey of the game, can
+  be changed. In a city open "Options" in the top bar and choose
+  "Configure hotkeys"; on the main menu it is under "Options". Click the
+  key you want to change, press the new key, and click OK. "Reset
+  defaults" brings all the keys back.
+- The screen: the game opens full screen, at the size of your screen.
+  F6 or Option+Return switches to a window and back while you play.
 - Roads, walls, aqueducts, gardens and plazas belong to nobody. Anybody can
   build them anywhere and clear them.
 - While a player is away from the game, the others can look after that

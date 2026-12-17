@@ -12,6 +12,7 @@
 #include "graphics/screen.h"
 #include "graphics/window.h"
 #include "input/mouse.h"
+#include "input/scroll.h"
 #include "input/touch.h"
 #include "game/file.h"
 #include "multiplayer/relay.h"
@@ -217,6 +218,12 @@ static void handle_window_event(SDL_WindowEvent *event, int *window_active)
             break;
         case SDL_WINDOWEVENT_FOCUS_LOST:
             mouse_set_window_focus(0);
+            // A key that is held down while another program comes to the front is let go there, not here:
+            // without this the map would go on scrolling when the player comes back
+            scroll_arrow_up(0);
+            scroll_arrow_down(0);
+            scroll_arrow_left(0);
+            scroll_arrow_right(0);
             break;
         case SDL_WINDOWEVENT_FOCUS_GAINED:
             mouse_set_window_focus(1);
@@ -724,9 +731,12 @@ static void setup(const augustus_args *args)
         setting_set_display(0, w, h);
         SDL_Log("Forcing windowed mode with size %d x %d", w, h);
     }
-    if (args->force_fullscreen && !setting_fullscreen()) {
+    // The co-op game opens full screen, at the size of the screen it is on, whatever the last game left
+    // behind (a window from an earlier session, or the setting of the original Caesar 3). F6 or Alt+Enter
+    // still switch to a window while playing; "--windowed" starts in one.
+    if (!args->force_windowed && !setting_fullscreen()) {
         setting_set_display(1, 0, 0);
-        SDL_Log("Forcing fullscreen mode");
+        SDL_Log("Starting full screen");
     }
 
     // handle arguments

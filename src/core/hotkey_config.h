@@ -134,6 +134,10 @@ typedef enum {
     HOTKEY_SAVE_QUICKSAVE,
     HOTKEY_SAVE_QUICKLOAD,
     HOTKEY_CLOSE,
+    // Co-op game: the keys for talking to the other players
+    HOTKEY_COOP_CHAT,
+    HOTKEY_COOP_MARK_PLACE,
+    HOTKEY_COOP_GO_TO_PLACE,
     HOTKEY_MAX_ITEMS
 } hotkey_action;
 

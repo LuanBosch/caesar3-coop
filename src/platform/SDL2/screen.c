@@ -104,6 +104,43 @@ static void set_scale_percentage(int new_scale, int pixel_width, int pixel_heigh
         scale_logical_to_pixels(MINIMUM.WIDTH), scale_logical_to_pixels(MINIMUM.HEIGHT));
 }
 
+// A window never starts larger than the part of the screen it can use (the screen without the task bar or
+// the dock), less its own title bar and borders: otherwise its lower or right side ends up off the screen.
+static void fit_window_on_display(int display, int *pixel_width, int *pixel_height)
+{
+    const char *driver = SDL_GetCurrentVideoDriver();
+    if (driver && SDL_strcmp(driver, "dummy") == 0) {
+        return; // no screen at all: a scripted run keeps the size it asked for
+    }
+    SDL_Rect usable;
+    if (SDL_GetDisplayUsableBounds(display, &usable) != 0 || usable.w <= 0 || usable.h <= 0) {
+        return;
+    }
+    int top = 32, left = 8, bottom = 8, right = 8;
+#if SDL_VERSION_ATLEAST(2, 0, 5)
+    int t, l, b, r;
+    if (SDL.window && !(SDL_GetWindowFlags(SDL.window) & (SDL_WINDOW_FULLSCREEN | SDL_WINDOW_FULLSCREEN_DESKTOP)) &&
+        SDL_GetWindowBordersSize(SDL.window, &t, &l, &b, &r) == 0 && t > 0) {
+        top = t;
+        left = l;
+        bottom = b;
+        right = r;
+    }
+#endif
+    int max_width = usable.w - left - right;
+    int max_height = usable.h - top - bottom;
+    int min_width = scale_logical_to_pixels(MINIMUM.WIDTH);
+    int min_height = scale_logical_to_pixels(MINIMUM.HEIGHT);
+    if (*pixel_width > max_width && max_width >= min_width) {
+        SDL_Log("Window width %d does not fit the screen, using %d", *pixel_width, max_width);
+        *pixel_width = max_width;
+    }
+    if (*pixel_height > max_height && max_height >= min_height) {
+        SDL_Log("Window height %d does not fit the screen, using %d", *pixel_height, max_height);
+        *pixel_height = max_height;
+    }
+}
+
 #if !defined(_WIN32) && !defined(__APPLE__)
 static void set_window_icon(void)
 {
@@ -138,6 +175,11 @@ int platform_screen_create(const char *title, int display_scale_percentage, int 
     }
 
     platform_screen_destroy();
+
+    if (!fullscreen) {
+        int display = display_id >= 0 && display_id < SDL_GetNumVideoDisplays() ? display_id : 0;
+        fit_window_on_display(display, &width, &height);
+    }
 
 #ifdef __ANDROID__
     // Fix for wrong colors on some android devices
@@ -299,8 +341,9 @@ void platform_screen_set_windowed(void)
     int pixel_width = scale_logical_to_pixels(logical_width);
     int pixel_height = scale_logical_to_pixels(logical_height);
     int display = SDL_GetWindowDisplayIndex(SDL.window);
-    SDL_Log("User to windowed %d x %d on display %d", pixel_width, pixel_height, display);
     SDL_SetWindowFullscreen(SDL.window, 0);
+    fit_window_on_display(display < 0 ? 0 : display, &pixel_width, &pixel_height);
+    SDL_Log("User to windowed %d x %d on display %d", pixel_width, pixel_height, display);
     SDL_SetWindowSize(SDL.window, pixel_width, pixel_height);
     if (window_pos.centered) {
         platform_screen_center_window();

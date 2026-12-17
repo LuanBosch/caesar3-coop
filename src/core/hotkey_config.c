@@ -14,7 +14,9 @@
 
 #define HOTKEY_CONFIG_UNVERSIONED 0
 #define HOTKEY_CONFIG_ZOOM 1
-#define HOTKEY_CURRENT_VERSION HOTKEY_CONFIG_ZOOM
+// Co-op release 12: W, A, S and D scroll the map and the co-op keys are in the list
+#define HOTKEY_CONFIG_COOP_KEYS 2
+#define HOTKEY_CURRENT_VERSION HOTKEY_CONFIG_COOP_KEYS
 
 static const char *INI_FILENAME = "augustus-hotkeys.ini";
 
@@ -148,7 +150,10 @@ static const char *ini_keys[] = {
     "editor_empire_pick_tool",
     "game_quicksave",
     "game_quickload",
-    "close"
+    "close",
+    "coop_chat",
+    "coop_mark_place",
+    "coop_go_to_place"
 };
 
 static struct {
@@ -157,8 +162,31 @@ static struct {
     int num_mappings;
 } data;
 
+static int is_arrow_action(hotkey_action action)
+{
+    return action == HOTKEY_ARROW_UP || action == HOTKEY_ARROW_DOWN ||
+        action == HOTKEY_ARROW_LEFT || action == HOTKEY_ARROW_RIGHT;
+}
+
+// The keys that scroll the map are given out first. On a keyboard layout where one of them is also the
+// letter of another action, that action starts without a key instead of taking the scroll key away.
+static int is_default_scroll_key(key_type key)
+{
+    for (int action = HOTKEY_ARROW_UP; action <= HOTKEY_ARROW_RIGHT; action++) {
+        for (int index = 0; index < 2; index++) {
+            if (data.default_mappings[action][index].key == key) {
+                return 1;
+            }
+        }
+    }
+    return 0;
+}
+
 static void set_mapping(key_type key, key_modifier_type modifiers, hotkey_action action)
 {
+    if (modifiers == KEY_MOD_NONE && !is_arrow_action(action) && is_default_scroll_key(key)) {
+        return;
+    }
     hotkey_mapping *mapping = &data.default_mappings[action][0];
     if (mapping->key) {
         mapping = &data.default_mappings[action][1];
@@ -189,6 +217,11 @@ static void init_defaults(void)
     set_mapping(KEY_TYPE_DOWN, KEY_MOD_NONE, HOTKEY_ARROW_DOWN);
     set_mapping(KEY_TYPE_LEFT, KEY_MOD_NONE, HOTKEY_ARROW_LEFT);
     set_mapping(KEY_TYPE_RIGHT, KEY_MOD_NONE, HOTKEY_ARROW_RIGHT);
+    // W, A, S and D scroll the map as well: by their place on the keyboard, whatever the layout prints on them
+    set_mapping(KEY_TYPE_W, KEY_MOD_NONE, HOTKEY_ARROW_UP);
+    set_mapping(KEY_TYPE_S, KEY_MOD_NONE, HOTKEY_ARROW_DOWN);
+    set_mapping(KEY_TYPE_A, KEY_MOD_NONE, HOTKEY_ARROW_LEFT);
+    set_mapping(KEY_TYPE_D, KEY_MOD_NONE, HOTKEY_ARROW_RIGHT);
     set_layout_mapping("P", KEY_TYPE_P, KEY_MOD_NONE, HOTKEY_TOGGLE_PAUSE);
     set_mapping(KEY_TYPE_SPACE, KEY_MOD_NONE, HOTKEY_TOGGLE_OVERLAY);
     set_layout_mapping("L", KEY_TYPE_L, KEY_MOD_NONE, HOTKEY_CYCLE_LEGION);
@@ -226,9 +259,9 @@ static void init_defaults(void)
     set_mapping(KEY_TYPE_KP_0, KEY_MOD_NONE, HOTKEY_SHOW_ADVISOR_RELIGION);
     set_layout_mapping("-", KEY_TYPE_MINUS, KEY_MOD_NONE, HOTKEY_SHOW_ADVISOR_FINANCIAL);
     set_layout_mapping("=", KEY_TYPE_EQUALS, KEY_MOD_NONE, HOTKEY_SHOW_ADVISOR_CHIEF);
-    set_layout_mapping("W", KEY_TYPE_W, KEY_MOD_NONE, HOTKEY_SHOW_OVERLAY_WATER);
+    set_layout_mapping("W", KEY_TYPE_W, KEY_MOD_SHIFT, HOTKEY_SHOW_OVERLAY_WATER);
     set_layout_mapping("F", KEY_TYPE_F, KEY_MOD_NONE, HOTKEY_SHOW_OVERLAY_FIRE);
-    set_layout_mapping("D", KEY_TYPE_D, KEY_MOD_NONE, HOTKEY_SHOW_OVERLAY_DAMAGE);
+    set_layout_mapping("D", KEY_TYPE_D, KEY_MOD_SHIFT, HOTKEY_SHOW_OVERLAY_DAMAGE);
     set_layout_mapping("C", KEY_TYPE_C, KEY_MOD_NONE, HOTKEY_SHOW_OVERLAY_CRIME);
     set_layout_mapping("T", KEY_TYPE_T, KEY_MOD_NONE, HOTKEY_SHOW_OVERLAY_PROBLEMS);
     set_layout_mapping("A", KEY_TYPE_A, KEY_MOD_CTRL, HOTKEY_EDITOR_TOGGLE_BATTLE_INFO);
@@ -257,6 +290,9 @@ static void init_defaults(void)
     set_mapping(KEY_TYPE_F12, KEY_MOD_CTRL, HOTKEY_SAVE_CITY_SCREENSHOT);
     set_mapping(KEY_TYPE_F12, KEY_MOD_SHIFT, HOTKEY_SAVE_MINIMAP_SCREENSHOT);
     set_layout_mapping("X", KEY_TYPE_X, KEY_MOD_CTRL, HOTKEY_EDITOR_EMPIRE_DELETE_OBJECT);
+    set_mapping(KEY_TYPE_ENTER, KEY_MOD_NONE, HOTKEY_COOP_CHAT);
+    set_layout_mapping("M", KEY_TYPE_M, KEY_MOD_NONE, HOTKEY_COOP_MARK_PLACE);
+    set_layout_mapping("G", KEY_TYPE_G, KEY_MOD_NONE, HOTKEY_COOP_GO_TO_PLACE);
 }
 
 const hotkey_mapping *hotkey_for_action(hotkey_action action, int index)
@@ -314,6 +350,81 @@ static void add_mapping(int hotkey_id, const char *value)
         hotkey_config_add_mapping(&mapping);
     }
 }
+
+static int find_mapping(key_type key, key_modifier_type modifiers)
+{
+    for (int i = 0; i < data.num_mappings; i++) {
+        if (data.mappings[i].key == key && data.mappings[i].modifiers == modifiers) {
+            return i;
+        }
+    }
+    return -1;
+}
+
+static int num_mappings_for(hotkey_action action)
+{
+    int num = 0;
+    for (int i = 0; i < data.num_mappings; i++) {
+        if (data.mappings[i].action == action) {
+            num++;
+        }
+    }
+    return num;
+}
+
+static void remove_mapping(int index)
+{
+    for (int i = index; i < data.num_mappings - 1; i++) {
+        data.mappings[i] = data.mappings[i + 1];
+    }
+    data.num_mappings--;
+}
+
+// Gives an action one of its standard keys, unless the player uses that key for something else already
+// or the action has its two keys
+static void add_default_if_free(hotkey_action action, int index)
+{
+    const hotkey_mapping *standard = hotkey_default_for_action(action, index);
+    if (!standard || !standard->key || find_mapping(standard->key, standard->modifiers) >= 0 ||
+        num_mappings_for(action) >= 2) {
+        return;
+    }
+    hotkey_config_add_mapping(standard);
+}
+
+// An overlay that still has its old standard key (the letter alone) moves to its new one (Shift + the
+// letter), so that the letter is free to scroll the map
+static void move_old_default(hotkey_action action)
+{
+    const hotkey_mapping *standard = hotkey_default_for_action(action, 0);
+    if (!standard || !standard->key || standard->modifiers == KEY_MOD_NONE) {
+        return;
+    }
+    int old = find_mapping(standard->key, KEY_MOD_NONE);
+    if (old < 0 || data.mappings[old].action != action) {
+        return;
+    }
+    if (find_mapping(standard->key, standard->modifiers) >= 0) {
+        remove_mapping(old);
+    } else {
+        data.mappings[old].modifiers = standard->modifiers;
+    }
+}
+
+// A list of hotkeys saved before co-op release 12 knows nothing of the keys added since
+static void add_coop_keys_to_older_list(void)
+{
+    move_old_default(HOTKEY_SHOW_OVERLAY_WATER);
+    move_old_default(HOTKEY_SHOW_OVERLAY_DAMAGE);
+    for (int action = HOTKEY_ARROW_UP; action <= HOTKEY_ARROW_RIGHT; action++) {
+        add_default_if_free(action, 1);
+    }
+    add_default_if_free(HOTKEY_COOP_CHAT, 0);
+    add_default_if_free(HOTKEY_COOP_MARK_PLACE, 0);
+    add_default_if_free(HOTKEY_COOP_GO_TO_PLACE, 0);
+}
+
+static void write_file(void);
 
 static void load_file(void)
 {
@@ -386,6 +497,12 @@ static void load_file(void)
         hotkey_config_add_mapping(hotkey_default_for_action(HOTKEY_ZOOM_OUT, 0));
         hotkey_config_add_mapping(hotkey_default_for_action(HOTKEY_RESET_ZOOM, 0));
     }
+    if (version < HOTKEY_CONFIG_COOP_KEYS) {
+        add_coop_keys_to_older_list();
+        // Saved at once, so that this is done one time only and what the player changes later is kept as it is
+        log_info("Hotkeys: the saved list is from an earlier version, the new keys were added to it", 0, version);
+        write_file();
+    }
 }
 
 void hotkey_config_load(void)
@@ -401,6 +518,11 @@ void hotkey_config_load(void)
 void hotkey_config_save(void)
 {
     hotkey_install_mapping(data.mappings, data.num_mappings);
+    write_file();
+}
+
+static void write_file(void)
+{
     const char *file_name = dir_append_location(INI_FILENAME, PATH_LOCATION_CONFIG);
     if (!file_name) {
         return;

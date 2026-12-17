@@ -40,6 +40,7 @@
 #include "city/constants.h"
 #include "building/house_population.h"
 #include "city/emperor.h"
+#include "input/hotkey.h"
 #include "input/mouse.h"
 #include "map/grid.h"
 #include "multiplayer/call.h"
@@ -60,6 +61,7 @@
 #include "graphics/screenshot.h"
 #include "building/properties.h"
 #include "window/city.h"
+#include "window/hotkey_config.h"
 #include "window/empire.h"
 #include "window/message_list.h"
 #include "graphics/screen.h"
@@ -350,6 +352,8 @@ static struct {
         int windows_closed;
         int builds_sent;
         int previews_changed_city;
+        int edge_x; // the key test rests the mouse on an edge of the screen: -1, 0 or 1
+        int edge_y;
         int owner_rule_broken;
         int windows_opened;
         int last_advisor;
@@ -2628,6 +2632,66 @@ static building *test_building_for_shot(int own, int with_workers)
     return 0;
 }
 
+// The keys and the screen edges of a player, pressed through the game's real input code: what was pressed
+// in the last step is judged by what the map did since, then the next key goes down
+static void test_keys_step(int step)
+{
+    static const struct {
+        key_type key;
+        int edge_x; // where the mouse rests instead: -1 left edge, 1 right edge
+        int edge_y;
+        const char *name;
+    } STEPS[] = {
+        { KEY_TYPE_D, 0, 0, "key D" }, { KEY_TYPE_A, 0, 0, "key A" },
+        { KEY_TYPE_S, 0, 0, "key S" }, { KEY_TYPE_W, 0, 0, "key W" },
+        { KEY_TYPE_NONE, 1, 0, "mouse on the right edge" }, { KEY_TYPE_NONE, -1, 0, "mouse on the left edge" },
+        { KEY_TYPE_NONE, 0, 1, "mouse on the bottom edge" }, { KEY_TYPE_NONE, 0, -1, "mouse on the top edge" },
+    };
+    static const int NUM_STEPS = sizeof(STEPS) / sizeof(STEPS[0]);
+    static int camera_x, camera_y, lines;
+    int x, y;
+    city_view_get_camera_in_pixels(&x, &y);
+    if (step > 0 && step <= NUM_STEPS) {
+        session_log("TEST: %s moved the map by %d, %d", STEPS[step - 1].name, x - camera_x, y - camera_y);
+        if (STEPS[step - 1].key) {
+            hotkey_key_released(STEPS[step - 1].key, KEY_MOD_NONE);
+        }
+        data.test.edge_x = 0;
+        data.test.edge_y = 0;
+    }
+    if (step < NUM_STEPS) {
+        if (STEPS[step].key) {
+            hotkey_key_pressed(STEPS[step].key, KEY_MOD_NONE, 0);
+        }
+        data.test.edge_x = STEPS[step].edge_x;
+        data.test.edge_y = STEPS[step].edge_y;
+        mouse_set_inside_window(1);
+        mouse_set_window_focus(1);
+    } else if (step == NUM_STEPS) {
+        hotkey_key_pressed(KEY_TYPE_ENTER, KEY_MOD_NONE, 0);
+    } else if (step == NUM_STEPS + 1) {
+        session_log("TEST: key Enter %s the line for a message", window_is(WINDOW_MULTIPLAYER_CHAT) ?
+            "opened" : "DID NOT OPEN");
+        hotkey_key_pressed(KEY_TYPE_ESCAPE, KEY_MOD_NONE, 0);
+    } else if (step == NUM_STEPS + 2) {
+        session_log("TEST: key Esc %s the line for a message", window_is(WINDOW_MULTIPLAYER_CHAT) ?
+            "DID NOT CLOSE" : "closed");
+        lines = multiplayer_feed_num_lines();
+        hotkey_key_pressed(KEY_TYPE_M, KEY_MOD_NONE, 0);
+    } else if (step == NUM_STEPS + 3) {
+        session_log("TEST: key M added %d line(s), newest place %d", multiplayer_feed_num_lines() - lines,
+            multiplayer_feed_newest_place());
+        hotkey_key_pressed(KEY_TYPE_D, KEY_MOD_NONE, 0);
+    } else if (step == NUM_STEPS + 4) {
+        hotkey_key_released(KEY_TYPE_D, KEY_MOD_NONE);
+    } else if (step == NUM_STEPS + 5) {
+        hotkey_key_pressed(KEY_TYPE_G, KEY_MOD_NONE, 0);
+    } else if (step == NUM_STEPS + 6) {
+        session_log("TEST: key G moved the map by %d, %d", x - camera_x, y - camera_y);
+    }
+    city_view_get_camera_in_pixels(&camera_x, &camera_y);
+}
+
 // Opens the co-op screens one after the other and saves a picture of each, for a person to look at
 static void test_shots_step(void)
 {
@@ -2638,8 +2702,21 @@ static void test_shots_step(void)
         started = now ? now : 1;
     }
     // A mouse that rests on the edge of the window would scroll the map away under the pictures
-    mouse_set_position(screen_width() / 2, screen_height() / 2);
-    if (stage >= 31 || now - started < (time_millis) (12000 + stage * 2000)) {
+    int mouse_x = screen_width() / 2;
+    int mouse_y = screen_height() / 2;
+    if (data.test.edge_x) {
+        mouse_x = data.test.edge_x < 0 ? 0 : screen_width() - 1;
+    }
+    if (data.test.edge_y) {
+        mouse_y = data.test.edge_y < 0 ? 0 : screen_height() - 1;
+    }
+    mouse_set_position(mouse_x, mouse_y);
+    if (stage >= 48 || now - started < (time_millis) (12000 + stage * 2000)) {
+        return;
+    }
+    if (stage >= 33) {
+        test_keys_step(stage - 33);
+        stage++;
         return;
     }
     building *b;
@@ -2746,8 +2823,14 @@ static void test_shots_step(void)
             }
             break;
         case 30:
+            // The list of hotkeys, where a player sets the keys for scrolling and for the co-op game
+            window_city_show();
+            window_hotkey_config_show(0);
+            break;
+        case 32:
             window_city_show();
             break;
+        case 31:
         case 23:
         case 25:
         case 27:
