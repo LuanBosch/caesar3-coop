@@ -237,6 +237,12 @@ HOW CO-OP WORKS
   the settings can switch all weather off.
 - You win or lose the mission together. At the end the host chooses what
   comes next, and everybody follows.
+- The missions of the campaign open one at a time: win a mission to open
+  the next one. Everybody who is in the game when a mission is won gets
+  the next one, so any of you can host it. A saved game of a later
+  mission still loads, and winning it opens the mission after it.
+- After the eleven missions of the original game the campaign goes on
+  with nine more (missions 12 to 20), made by the Augustus community.
 - There is no undo and there are no cheats in a co-op game.
 - When somebody leaves, the others play on. When the host leaves, the game
   ends for everybody, so the host should save first (File, Save game).

@@ -7,6 +7,7 @@
 #include "core/log.h"
 #include "core/string.h"
 #include "game/campaign.h"
+#include "game/campaign/extra_missions.h"
 #include "game/campaign/mission.h"
 #include "translation/translation.h"
 
@@ -15,7 +16,7 @@
 #include <string.h>
 
 #define MISSION_PACK_FILE "mission1.pak"
-#define NUM_ORIGINAL_SCENARIOS 20
+#define NUM_ORIGINAL_SCENARIOS CAMPAIGN_ORIGINAL_SCENARIOS
 #define FIRST_RANK_WITH_MULTIPLE_SCENARIOS 2
 #define SCENARIOS_PER_RANK 2
 #define MAX_RANK 11
@@ -108,7 +109,8 @@ int campaign_original_setup(void)
             return 0;
         }
         mission->title = lang_get_string(144, 1 + 3 * rank);
-        mission->next_rank = rank + 1;
+        // Co-op: the campaign goes on after the last mission of the original game, and Caesar stays Caesar
+        mission->next_rank = rank + 1 < MAX_RANK ? rank + 1 : MAX_RANK - 1;
         mission->max_personal_savings = INT_MAX;
 
         campaign_scenario *camp_scenario = new_scenario(rank);
@@ -127,7 +129,77 @@ int campaign_original_setup(void)
 
         mission->last_scenario = camp_scenario->id;
     }
+
+    // Co-op: the missions that follow the original campaign, one scenario each
+    for (int i = 0; i < extra_missions_count(); i++) {
+        const extra_mission *extra = extra_missions_get(i);
+        campaign_mission *mission = campaign_mission_new();
+        if (!mission) {
+            log_error("Problem generating original campaign data - memory full", 0, 0);
+            return 0;
+        }
+        mission->title = (const uint8_t *) extra->city;
+        mission->next_rank = MAX_RANK - 1;
+        mission->max_personal_savings = INT_MAX;
+
+        campaign_scenario *camp_scenario = campaign_mission_new_scenario();
+        if (!camp_scenario) {
+            log_error("Problem generating original campaign data - memory full", 0, 0);
+            return 0;
+        }
+        // The name is freed with the campaign, as the names of the original scenarios are
+        camp_scenario->name = copy_new_string((const uint8_t *) extra->city);
+        if (!camp_scenario->name) {
+            log_error("Problem generating original campaign data - memory full", 0, 0);
+            return 0;
+        }
+        camp_scenario->description = (const uint8_t *) extra->summary;
+        camp_scenario->fanfare = "wavs/fanfare_nu1.wav";
+        camp_scenario->path = extra->file;
+        mission->first_scenario = camp_scenario->id;
+        mission->last_scenario = camp_scenario->id;
+    }
     return 1;
+}
+
+int campaign_original_is_extra_scenario(int scenario_id)
+{
+    return scenario_id >= NUM_ORIGINAL_SCENARIOS && scenario_id < NUM_ORIGINAL_SCENARIOS + extra_missions_count();
+}
+
+int campaign_original_extra_mission(int scenario_id)
+{
+    return campaign_original_is_extra_scenario(scenario_id) ? scenario_id - NUM_ORIGINAL_SCENARIOS : -1;
+}
+
+int campaign_original_total_missions(void)
+{
+    return MAX_RANK + extra_missions_count();
+}
+
+int campaign_original_scenario_is_saved_game(int scenario_id)
+{
+    if (campaign_original_is_extra_scenario(scenario_id)) {
+        return extra_missions_is_saved_game(scenario_id - NUM_ORIGINAL_SCENARIOS);
+    }
+    return 1;
+}
+
+static uint8_t *load_extra_scenario(int scenario_id, size_t *length)
+{
+    const extra_mission_file *file = extra_missions_file(scenario_id - NUM_ORIGINAL_SCENARIOS);
+    if (!file || !file->size) {
+        log_error("The scenario of this mission is not in the program", 0, scenario_id);
+        return 0;
+    }
+    uint8_t *scenario_data = malloc(file->size);
+    if (!scenario_data) {
+        log_error("Problem getting scenario data - memory full", 0, 0);
+        return 0;
+    }
+    memcpy(scenario_data, file->data, file->size);
+    *length = file->size;
+    return scenario_data;
 }
 
 static int get_scenario_offset(int scenario_id)
@@ -154,6 +226,9 @@ static int get_scenario_size(int scenario_id)
 uint8_t *campaign_original_load_scenario(int scenario_id, size_t *length)
 {
     *length = 0;
+    if (campaign_original_is_extra_scenario(scenario_id)) {
+        return load_extra_scenario(scenario_id, length);
+    }
     int offset = get_scenario_offset(scenario_id);
     int size = get_scenario_size(scenario_id);
 

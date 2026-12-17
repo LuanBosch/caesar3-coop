@@ -6,6 +6,7 @@
 #include "city/finance.h"
 #include "city/message.h"
 #include "core/config.h"
+#include "game/campaign.h"
 #include "game/time.h"
 #include "multiplayer/session.h"
 #include "scenario/criteria.h"
@@ -161,6 +162,9 @@ void city_victory_check(void)
                 data.force_win = 0;
             } else {
                 city_data.mission.victory_message_shown = 1;
+                // Co-op: the missions of the campaign open up one at a time. Winning this one opens the
+                // next, for every player in the game: the city is won on each of their computers.
+                game_campaign_record_victory();
                 sound_speech_play_file("wavs/fanfare_nu2.wav");
                 if (show_screens) {
                     window_victory_dialog_show();

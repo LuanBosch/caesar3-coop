@@ -54,6 +54,7 @@ typedef struct {
         int test_lose_at_tick;
         int test_after_mission_end;
         const char *test_next_file;
+        int test_map_shot;
     } multiplayer;
     struct {
         int disabled;          // never look for a newer release of the co-op version
@@ -63,6 +64,11 @@ typedef struct {
         int no_restart;        // do not start the game again after installing
         int automatic;         // choose "Update now" in the game window by itself and save pictures of it
     } coop_update;
+    struct {
+        int given;             // a test: the player's own campaign progress is neither read nor written
+        int missions_won;      // this many missions of every campaign count as won
+        int screens;           // save pictures of the campaign screens as that player sees them, then exit
+    } coop_test_progress;
     int argc;                  // the arguments as they were given, for starting the program again
     char **argv;
 } augustus_args;

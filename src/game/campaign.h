@@ -62,10 +62,45 @@ int game_campaign_is_active(void);
 int game_campaign_is_custom(void);
 
 /**
- * Checks if the campaign is the original campaign.
- * @return 1 if the campaign is the original campaign, 0 if it's custom or if this isn't a campaign.
+ * Checks if the mission that is open is one of the original game.
+ * @return 1 if the campaign is the original campaign and its open mission is one of the eleven of the original
+ *         game, 0 if the campaign is custom, if this isn't a campaign, or if the mission is one of those that
+ *         the co-op version added after the original eleven.
  */
 int game_campaign_is_original(void);
+
+/**
+ * Co-op: the original campaign goes on after the missions of the original game.
+ * @return The number of the added mission that is open, from 0, or -1 if the open mission is not an added one.
+ */
+int game_campaign_extra_mission(void);
+
+/**
+ * Gets the number of a mission as the mission list shows it.
+ * @param scenario_id A scenario of the mission.
+ * @return The number of the mission, from 1, or 0 if there is no campaign.
+ */
+int game_campaign_mission_number(int scenario_id);
+
+/**
+ * Makes a mission of the original campaign the one to start, as the mission list does, for automated tests.
+ * @param mission_number The number of the mission as the mission list shows it, from 1.
+ * @return The first scenario of the mission, or -1 if there is no such mission.
+ */
+int game_campaign_choose_original_mission(int mission_number);
+
+/**
+ * Starts a mission of the original campaign without its screens, for automated tests.
+ * @param mission_number The number of the mission as the mission list shows it, from 1.
+ * @return 1 if the mission was started, 0 otherwise.
+ */
+int game_campaign_start_original_mission(int mission_number);
+
+/**
+ * The city has won its mission: notes that the player may start the mission after it. Every player of a
+ * co-op game notes this on the own computer, so that all of them can host the next mission.
+ */
+void game_campaign_record_victory(void);
 
 /**
  * Gets the campaign filename.

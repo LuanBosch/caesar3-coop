@@ -19,4 +19,16 @@ int campaign_player_data_get_current_mission(const char *campaign_file_name);
  */
 void campaign_player_data_update_current_mission(const char *campaign_file_name, int latest_mission);
 
+/**
+ * For automated tests: every campaign counts as played up to this mission, and the player's own file is
+ * neither read nor written. Missions won during the test count on top, until the program closes.
+ * @param current_mission The number of missions that count as won
+ */
+void campaign_player_data_use_test_progress(int current_mission);
+
+/**
+ * @return 1 if campaign_player_data_use_test_progress() is in force
+ */
+int campaign_player_data_is_test(void);
+
 #endif // PLAYER_DATA_H

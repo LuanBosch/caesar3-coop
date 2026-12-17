@@ -21,6 +21,8 @@ typedef struct {
 static struct {
     array(campaign_player_data) campaigns;
     int is_loaded;
+    int is_test;
+    int test_progress;
 } data;
 
 static int xml_start_campaign(void);
@@ -159,14 +161,35 @@ static void save_campaign_player_data(void)
     free(buf_data);
 }
 
+void campaign_player_data_use_test_progress(int current_mission)
+{
+    data.is_test = 1;
+    data.test_progress = current_mission;
+}
+
+int campaign_player_data_is_test(void)
+{
+    return data.is_test;
+}
+
 int campaign_player_data_get_current_mission(const char *campaign_file_name)
 {
+    if (data.is_test) {
+        return data.test_progress;
+    }
     campaign_player_data *campaign = get_campaign_data_for_file_name(campaign_file_name);
     return campaign ? campaign->current_mission : 0;
 }
 
 void campaign_player_data_update_current_mission(const char *campaign_file_name, int current_mission)
 {
+    if (data.is_test) {
+        if (current_mission > data.test_progress) {
+            data.test_progress = current_mission;
+            log_info("Campaign progress (test, not saved): missions won", campaign_file_name, current_mission);
+        }
+        return;
+    }
     campaign_player_data *campaign = get_campaign_data_for_file_name(campaign_file_name);
     if (campaign && campaign->current_mission >= current_mission) {
         return;

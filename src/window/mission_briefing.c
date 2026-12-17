@@ -4,6 +4,7 @@
 #include "core/image_group.h"
 #include "core/lang.h"
 #include "game/campaign.h"
+#include "game/campaign/extra_missions.h"
 #include "game/file.h"
 #include "game/mission.h"
 #include "game/settings.h"
@@ -101,9 +102,15 @@ static int load_scenario_file(void)
     }
 }
 
+// Co-op: a mission that follows the original campaign has its briefing in the program
+static const extra_mission *extra_briefing(void)
+{
+    return extra_missions_get(game_campaign_extra_mission());
+}
+
 static int has_briefing_message(void)
 {
-    if (game_campaign_is_original()) {
+    if (game_campaign_is_original() || extra_briefing()) {
         return 1;
     }
     if (!scenario_intro_message()) {
@@ -119,7 +126,8 @@ static int has_briefing_message(void)
 
 static int play_video(void)
 {
-    if (game_campaign_is_original() || data.back_action == BUTTON_GO_BACK_NONE || data.video_played) {
+    if (game_campaign_is_original() || extra_briefing() ||
+        data.back_action == BUTTON_GO_BACK_NONE || data.video_played) {
         return 0;
     }
     data.video_played = 1;
@@ -165,7 +173,7 @@ static void init_speech(sound_type type)
 
 static void play_audio(void)
 {
-    if (game_campaign_is_original() || data.audio_played) {
+    if (game_campaign_is_original() || extra_briefing() || data.audio_played) {
         data.audio_played = 1;
         return;
     }
@@ -218,7 +226,7 @@ static void draw_background_image(void)
     }
     if (!data.background_image_id) {
         int image_id = 0;
-        if (has_briefing_message()) {
+        if (has_briefing_message() && !extra_briefing()) {
             custom_message_t *intro_message = custom_messages_get(scenario_intro_message());
             const uint8_t *background_image = custom_messages_get_background_image(intro_message);
             if (background_image) {
@@ -242,6 +250,11 @@ static void get_briefing_texts(const uint8_t **title, const uint8_t **subtitle, 
         *title = msg->title.text;
         *subtitle = msg->subtitle.text;
         *content = msg->content.text;
+    } else if (extra_briefing()) {
+        const extra_mission *extra = extra_briefing();
+        *title = (const uint8_t *) extra->city;
+        *subtitle = (const uint8_t *) extra->summary;
+        *content = (const uint8_t *) extra->briefing;
     } else {
         custom_message_t *custom_message = custom_messages_get(scenario_intro_message());
         *title = custom_messages_get_title(custom_message);
@@ -474,6 +487,13 @@ static void show(void)
     };
     init();
     window_show(&window);
+}
+
+void window_mission_briefing_test_start(void)
+{
+    if (data.file_loaded) {
+        button_start_mission(0, 0);
+    }
 }
 
 void window_mission_briefing_show(void)

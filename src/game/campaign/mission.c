@@ -27,6 +27,11 @@ campaign_mission *campaign_mission_new(void)
     return array_advance(data.missions);
 }
 
+campaign_mission *campaign_mission_get(unsigned int mission_id)
+{
+    return mission_id < data.missions.size ? array_item(data.missions, mission_id) : 0;
+}
+
 campaign_mission *campaign_mission_current(int index)
 {
     campaign_mission *mission;

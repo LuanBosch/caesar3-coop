@@ -63,11 +63,21 @@ typedef struct {
     int load_after_seconds;      /**< The host opens load_file this long after starting, as if from the menu */
     int win_at_tick;             /**< Every player: the mission is won at this tick */
     int lose_at_tick;            /**< Every player: the mission is lost at this tick */
-    int after_mission_end;       /**< Host: 1 accepts the end of the mission and opens next_file, 2 governs on */
+    int after_mission_end;       /**< Host: 1 accepts the end of the mission and opens next_file, 2 governs on,
+                                      3 accepts it and goes through the game's own screens to the next mission */
     const char *next_file;       /**< Saved game that stands in for the next mission */
+    int map_shot;                /**< Host: saves a picture of the mini map once the city is open, 2: and of the
+                                      whole map */
 } multiplayer_session_test_options;
 
 void multiplayer_session_set_test_options(const multiplayer_session_test_options *options);
+
+/**
+ * For automated tests: opens a city as the host would from the menu.
+ * @param file A saved game, or "mission:12" for a mission of the original campaign by its number in the list
+ * @return 1 if the city is open
+ */
+int multiplayer_session_test_open(const char *file);
 
 /**
  * Starts hosting. Other players can join as soon as a city is open.

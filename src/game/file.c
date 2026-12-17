@@ -23,6 +23,7 @@
 #include "core/image.h"
 #include "core/io.h"
 #include "core/lang.h"
+#include "translation/translation.h"
 #include "core/string.h"
 #include "empire/city.h"
 #include "empire/empire.h"
@@ -38,6 +39,7 @@
 #include "figuretype/water.h"
 #include "game/animation.h"
 #include "game/campaign.h"
+#include "game/campaign/player_data.h"
 #include "game/cheats.h"
 #include "game/difficulty.h"
 #include "game/file_io.h"
@@ -454,6 +456,9 @@ int game_file_start_scenario_from_buffer(uint8_t *data, int length, int is_save_
         load_empire_data(1, scenario_empire_id());
         city_view_reset_orientation();
     }
+    // The file may carry the mission number of another campaign (a saved game does). The number decides
+    // whether this is a mission of the original game, so it is put right before anything asks.
+    scenario_set_campaign_mission(mission);
     if (mission == 0) {
         scenario_set_player_name(setting_player_name());
         setting_set_personal_savings_for_mission(0, 0);
@@ -470,8 +475,8 @@ int game_file_start_scenario_from_buffer(uint8_t *data, int length, int is_save_
     } else {
         initialize_scenario_data(game_campaign_get_scenario(mission)->name);
     }
-    scenario_set_custom(game_campaign_is_original() ? 0 : 2);
     scenario_set_campaign_mission(mission);
+    scenario_set_custom(game_campaign_is_original() ? 0 : 2);
     scenario_set_campaign_rank(rank);
     scenario_restore_campaign_player_name();
 
@@ -652,6 +657,11 @@ void game_file_write_mission_saved_game(void)
     if (!city_mission_should_save_start() || !game_campaign_is_active()) {
         return;
     }
+    if (campaign_player_data_is_test()) {
+        // Test runs share the game folder with the player's own game: they leave no saved games in it,
+        // least of all one that says how far the player came in the campaign
+        return;
+    }
     const char *filename = 0;
     char localized_filename[FILE_NAME_MAX];
     if (game_campaign_is_original()) {
@@ -668,6 +678,19 @@ void game_file_write_mission_saved_game(void)
             strncat(localized_filename, ".svx", FILE_NAME_MAX - strlen(localized_filename) - 1);
             filename = localized_filename;
         }
+    } else if (game_campaign_extra_mission() >= 0) {
+        // Co-op: a mission that follows the original campaign, "Mission 12 - Asciburgium.svx"
+        uint8_t encoded_filename[FILE_NAME_MAX];
+        uint8_t *cursor = string_copy(lang_get_string(CUSTOM_TRANSLATION, TR_SAVE_DIALOG_MISSION),
+            encoded_filename, FILE_NAME_MAX);
+        cursor = string_copy(string_from_ascii(" "), cursor, FILE_NAME_MAX - (cursor - encoded_filename));
+        cursor += string_from_int(cursor, game_campaign_mission_number(scenario_campaign_mission()), 0);
+        cursor = string_copy(string_from_ascii(" - "), cursor, FILE_NAME_MAX - (cursor - encoded_filename));
+        cursor = string_copy(game_campaign_get_scenario(scenario_campaign_mission())->name, cursor,
+            FILE_NAME_MAX - (cursor - encoded_filename));
+        string_copy(string_from_ascii(".svx"), cursor, FILE_NAME_MAX - (cursor - encoded_filename));
+        encoding_to_utf8(encoded_filename, localized_filename, FILE_NAME_MAX, encoding_system_uses_decomposed());
+        filename = localized_filename;
     } else {
         uint8_t encoded_filename[FILE_NAME_MAX];
         uint8_t *cursor = string_copy(game_campaign_get_info()->name, encoded_filename, FILE_NAME_MAX);

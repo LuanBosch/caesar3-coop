@@ -22,6 +22,17 @@
 #include "editor/editor.h"
 #include "figure/action.h"
 #include "figure/formation.h"
+#include "game/campaign.h"
+#include "core/encoding.h"
+#include "empire/city.h"
+#include "game/resource.h"
+#include "scenario/invasion.h"
+#include "scenario/request.h"
+#include "city/population.h"
+#include "game/time.h"
+#include "scenario/criteria.h"
+#include "scenario/map.h"
+#include "scenario/property.h"
 #include "game/file.h"
 #include "game/file_io.h"
 #include "game/settings.h"
@@ -66,6 +77,9 @@
 #include "window/message_list.h"
 #include "graphics/screen.h"
 #include "window/plain_message_dialog.h"
+#include "window/mission_briefing.h"
+#include "window/mission_end.h"
+#include "window/video.h"
 #include "window/victory_dialog.h"
 
 #include <stdarg.h>
@@ -80,8 +94,10 @@
 // whatever computer they were built for (Windows, Mac). Give it a new name with every change that the
 // other copies must have too. "coop 3" came with release 3 (money per player, lending legions, chat),
 // "coop 4" with release 4 (a workforce of their own for every player), "coop 5" with release 5 (own goods),
-// "coop 6" with release 6 (own taxes, wages, mood and migration), "coop 7" with release 7 (own ratings).
-#define COOP_VERSION "coop 11"
+// "coop 6" with release 6 (own taxes, wages, mood and migration), "coop 7" with release 7 (own ratings),
+// "coop 11" with release 11 (shared goods, workers, trade and temples), "coop 13" with release 13 (the
+// campaign goes on after mission 11: a copy without those missions would play them by other rules).
+#define COOP_VERSION "coop 13"
 
 #define CHECKSUM_INTERVAL 50       // ticks: once per game day
 #define ADVISOR_REFRESH_INTERVAL 50 // ticks: one game day
@@ -395,6 +411,8 @@ static struct {
         time_millis window_open_since;
         time_millis mission_over_since;
         int mission_choice_made;
+        int map_shot_done;
+        time_millis screens_step_at;
     } test;
 } data;
 
@@ -3095,6 +3113,90 @@ static void test_ui_click_step(void)
     data.test.ui.stage++;
 }
 
+// What a mission holds, for the test log: enough to check a briefing against
+static void log_mission_details(void)
+{
+    char line[380];
+    size_t used = 0;
+    line[0] = 0;
+    for (int r = RESOURCE_MIN; r < RESOURCE_MAX; r++) {
+        if (empire_can_produce_resource(r) && used + 40 < sizeof(line)) {
+            used += snprintf(line + used, sizeof(line) - used, " %s", resource_get_data(r)->xml_attr_name);
+        }
+    }
+    session_log("TEST: the city can make:%s", line);
+    for (int i = 0; i < empire_city_get_array_size(); i++) {
+        const empire_city *city = empire_city_get(i);
+        if (!city->in_use || (city->type != EMPIRE_CITY_TRADE && city->type != EMPIRE_CITY_FUTURE_TRADE)) {
+            continue;
+        }
+        char name[60];
+        encoding_to_utf8(empire_city_get_name(city), name, sizeof(name), 0);
+        used = snprintf(line, sizeof(line), "%s (%s%s, %u Dn) sells", name, city->is_sea_trade ? "sea" : "land",
+            city->type == EMPIRE_CITY_FUTURE_TRADE ? ", later" : "", city->cost_to_open);
+        for (int r = RESOURCE_MIN; r < RESOURCE_MAX; r++) {
+            if (city->sells_resource[r] && used + 40 < sizeof(line)) {
+                used += snprintf(line + used, sizeof(line) - used, " %s", resource_get_data(r)->xml_attr_name);
+            }
+        }
+        used += snprintf(line + used, sizeof(line) - used, "; buys");
+        for (int r = RESOURCE_MIN; r < RESOURCE_MAX; r++) {
+            if (city->buys_resource[r] && used + 40 < sizeof(line)) {
+                used += snprintf(line + used, sizeof(line) - used, " %s", resource_get_data(r)->xml_attr_name);
+            }
+        }
+        session_log("TEST: trade: %s", line);
+    }
+    used = 0;
+    line[0] = 0;
+    for (unsigned int i = 0; i < scenario_request_count_total(); i++) {
+        const scenario_request *request = scenario_request_get((int) i);
+        if (request->resource && used + 60 < sizeof(line)) {
+            used += snprintf(line + used, sizeof(line) - used, " y%d %s x%u-%u (%dy)", request->year,
+                request->resource < RESOURCE_MAX ? resource_get_data(request->resource)->xml_attr_name : "money",
+                request->amount.min, request->amount.max, request->deadline_years);
+        }
+    }
+    session_log("TEST: requests (%u):%s", scenario_request_count_total(), line);
+    used = 0;
+    line[0] = 0;
+    for (int i = 0; i < scenario_invasion_count_total(); i++) {
+        const invasion_t *invasion = scenario_invasion_get(i);
+        if (invasion->type && used + 40 < sizeof(line)) {
+            used += snprintf(line + used, sizeof(line) - used, " y%d t%d x%u-%u", invasion->year, invasion->type,
+                invasion->amount.min, invasion->amount.max);
+        }
+    }
+    session_log("TEST: invasions (%d), enemy %d:%s", scenario_invasion_count_total(), scenario_property_enemy(), line);
+}
+
+int multiplayer_session_test_open(const char *file)
+{
+    if (strncmp(file, "mission:", 8) == 0) {
+        int number = atoi(file + 8);
+        if (!game_campaign_start_original_mission(number)) {
+            return 0;
+        }
+        session_log("TEST: mission %d of the campaign, scenario %d, rank %d, original game %d, added mission %d",
+            number, scenario_campaign_mission(), scenario_campaign_rank(), game_campaign_is_original(),
+            game_campaign_extra_mission());
+        session_log("TEST: map %d, climate %d, year %d, money %d, people %d, buildings %d, open play %d",
+            scenario_map_size(), (int) scenario_property_climate(), game_time_year(), city_finance_treasury(),
+            city_population(), building_count(), scenario_is_open_play());
+        session_log("TEST: goals: people %d, culture %d, prosperity %d, peace %d, favour %d, time limit %d, survive %d",
+            scenario_criteria_population_enabled() ? scenario_criteria_population() : -1,
+            scenario_criteria_culture_enabled() ? scenario_criteria_culture() : -1,
+            scenario_criteria_prosperity_enabled() ? scenario_criteria_prosperity() : -1,
+            scenario_criteria_peace_enabled() ? scenario_criteria_peace() : -1,
+            scenario_criteria_favor_enabled() ? scenario_criteria_favor() : -1,
+            scenario_criteria_time_limit_enabled() ? scenario_criteria_time_limit_years() : -1,
+            scenario_criteria_survival_enabled() ? scenario_criteria_survival_years() : -1);
+        log_mission_details();
+        return 1;
+    }
+    return game_file_load_saved_game(file) == 1;
+}
+
 static void run_test_hooks(time_millis now)
 {
     const multiplayer_session_test_options *options = &data.test.options;
@@ -3104,11 +3206,19 @@ static void run_test_hooks(time_millis now)
         // Stands in for the host who opens a city from the menu while the others are already waiting
         const char *file = options->load_file;
         data.test.options.load_after_seconds = 0;
-        if (game_file_load_saved_game(file) == 1) {
+        if (multiplayer_session_test_open(file)) {
             window_city_show();
             session_log("TEST: the host opened %s with %d players connected", file, multiplayer_session_num_players());
         } else {
             session_log("TEST: could not open %s", file);
+        }
+    }
+    if (options->map_shot && data.role == MULTIPLAYER_ROLE_HOST && data.have_state && !data.test.map_shot_done &&
+        data.sim_tick > 10 && window_is(WINDOW_CITY)) {
+        data.test.map_shot_done = 1;
+        graphics_save_screenshot(SCREENSHOT_MINIMAP);
+        if (options->map_shot > 1) {
+            graphics_save_screenshot(SCREENSHOT_FULL_CITY);
         }
     }
     if (options->game_speed > 0 && data.role == MULTIPLAYER_ROLE_HOST && data.have_state &&
@@ -3131,7 +3241,7 @@ static void run_test_hooks(time_millis now)
             // The end of mission screens, the briefing and the start of the next mission
             const char *file = options->next_file;
             data.test.options.after_mission_end = 0;
-            if (game_file_load_saved_game(file) == 1) {
+            if (multiplayer_session_test_open(file)) {
                 window_city_show();
                 session_log("TEST: the host started the next mission (%s) from window %d", file, (int) window_get_id());
             } else {
@@ -3140,6 +3250,32 @@ static void run_test_hooks(time_millis now)
         }
     } else if (!data.mission_over) {
         data.test.mission_over_since = 0;
+    }
+    if (data.role == MULTIPLAYER_ROLE_HOST && options->after_mission_end == 3 && data.test.mission_choice_made &&
+        now - data.test.screens_step_at > 1500) {
+        // The game's own screens after a won mission. The test presses on where the player would click:
+        // the video, the screen with the ratings, the briefing of the next mission.
+        if (window_is(WINDOW_VIDEO)) {
+            data.test.screens_step_at = now;
+            session_log("TEST: the host clicked the video away");
+            window_video_test_skip();
+        } else if (window_is(WINDOW_MISSION_END)) {
+            data.test.screens_step_at = now;
+            session_log("TEST: the host left the end of mission %d (scenario %d, rank %d)",
+                game_campaign_mission_number(scenario_campaign_mission()), scenario_campaign_mission(),
+                scenario_campaign_rank());
+            window_mission_end_test_continue();
+        } else if (window_is(WINDOW_MISSION_BRIEFING)) {
+            data.test.screens_step_at = now;
+            data.test.options.after_mission_end = 0;
+            session_log("TEST: the host read the briefing of mission %d (scenario %d, rank %d, original game %d)"
+                " and went to the city", game_campaign_mission_number(scenario_campaign_mission()),
+                scenario_campaign_mission(), scenario_campaign_rank(), game_campaign_is_original());
+            window_mission_briefing_test_start();
+        } else if (window_is(WINDOW_MAIN_MENU)) {
+            data.test.options.after_mission_end = 0;
+            session_log("TEST: the campaign is over, the host is back at the main menu");
+        }
     }
     if (data.have_state && options->close_windows_after_ms > 0 && !data.test.ui.stage &&
         !(data.role == MULTIPLAYER_ROLE_HOST && data.mission_over && options->after_mission_end)) {

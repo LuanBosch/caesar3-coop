@@ -62,7 +62,11 @@ static void draw_foreground(void)
         image_draw(image_id, 512, 137, COLOR_MASK_NONE, SCALE_NONE);
         large_label_draw(80, 240, 30, focus_button_id == 1);
         const campaign_mission_info *mission = game_campaign_get_current_mission(scenario_campaign_mission());
-        if (!mission || mission->next_rank <= CAMPAIGN_NO_RANK || mission->next_rank == scenario_campaign_rank()) {
+        if (game_campaign_is_original() && scenario_campaign_rank() >= 10) {
+            // The last mission of the original game: Caesar stays Caesar in the missions that follow
+            lang_text_draw_centered(62, 27, 80, 246, 480, FONT_NORMAL_GREEN);
+        } else if (!mission || mission->next_rank <= CAMPAIGN_NO_RANK ||
+            mission->next_rank == scenario_campaign_rank()) {
             lang_text_draw_centered(44, 16, 80, 246, 480, FONT_NORMAL_GREEN);
         } else {
             if (mission->next_rank < 10) {

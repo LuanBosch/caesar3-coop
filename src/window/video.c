@@ -45,6 +45,15 @@ static void handle_input(const mouse *m, const hotkeys *h)
     }
 }
 
+void window_video_test_skip(void)
+{
+    if (window_is(WINDOW_VIDEO)) {
+        video_stop();
+        system_show_cursor();
+        data.callback();
+    }
+}
+
 void window_video_show(const char *filename, void (*callback)(void))
 {
     if (init(filename, callback)) {

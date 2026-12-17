@@ -206,10 +206,19 @@ static void init(void)
     }
 
     generate_list();
+    data.selected_item = 0; // it pointed into the list of the last time
     list_box_init(&list_box, data.total_items);
 
     if (data.total_items > 0) {
-        list_box_select_index(&list_box, 0);
+        // Co-op: the missions open up one at a time, so the one the player is after is the last in the list
+        unsigned int newest = 0;
+        for (unsigned int i = 0; i < data.total_items; i++) {
+            if (data.items[i].type == ITEM_TYPE_MISSION) {
+                newest = i;
+            }
+        }
+        list_box_select_index(&list_box, newest);
+        list_box_show_index(&list_box, newest);
     }
 }
 
@@ -451,16 +460,17 @@ static void button_start_scenario(const generic_button *button)
         return;
     }
     scenario_set_campaign_rank(data.selected_item->rank);
-    scenario_set_custom(game_campaign_is_custom() ? 2 : 0);
 
     if (data.ok_button_type == BUTTON_TYPE_BEGIN_SCENARIO) {
         if (!data.selected_item->scenario) {
             return;
         }
         scenario_set_campaign_mission(data.selected_item->scenario->id);
+        scenario_set_custom(game_campaign_is_original() ? 0 : 2);
         window_mission_briefing_show_from_scenario_selection();
     } else {
         scenario_set_campaign_mission(data.items[data.selected_item->index + 1].scenario->id);
+        scenario_set_custom(game_campaign_is_original() ? 0 : 2);
         window_mission_selection_show();
     }
 }

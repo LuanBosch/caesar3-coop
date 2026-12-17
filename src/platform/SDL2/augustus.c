@@ -14,6 +14,8 @@
 #include "input/mouse.h"
 #include "input/scroll.h"
 #include "input/touch.h"
+#include "game/campaign.h"
+#include "game/campaign/player_data.h"
 #include "game/file.h"
 #include "multiplayer/relay.h"
 #include "multiplayer/session.h"
@@ -21,7 +23,11 @@
 #include "multiplayer/test.h"
 #include "multiplayer/update.h"
 #include "window/city.h"
+#include "graphics/screenshot.h"
 #include "window/main_menu.h"
+#include "window/mission_briefing.h"
+#include "window/mission_list.h"
+#include "window/select_campaign.h"
 #include "platform/file_manager.h"
 #include "platform/android/android.h"
 #include "platform/arguments.h"
@@ -74,6 +80,7 @@ static struct {
         int last_fps;
         Uint32 last_update_time;
     } fps;
+    int campaign_screens_test;
 } data = { 1 };
 
 #ifdef __IOS__
@@ -158,10 +165,62 @@ static void platform_per_frame_callback(void)
 }
 #endif
 
+// For "--coop-test-campaign-screens": the campaign window, the mission list and the briefing of the newest
+// mission, as a player with the given progress sees them. A picture of each, then the program closes.
+static void campaign_screens_test_step(void)
+{
+    static int step;
+    static time_millis next_at;
+    time_millis now = system_get_ticks();
+    if (now < next_at) {
+        return;
+    }
+    next_at = now + 1500;
+    const campaign_info *info = game_campaign_get_info();
+    switch (step++) {
+        case 0:
+            window_main_menu_show(0);
+            window_select_campaign_show();
+            break;
+        case 2:
+            if (info && info->current_mission > 0) {
+                window_mission_list_show();
+            } else {
+                step = 4;
+            }
+            break;
+        case 4:
+            if (info) {
+                int newest = info->current_mission < info->number_of_missions ?
+                    info->current_mission + 1 : info->number_of_missions;
+                SDL_Log("TEST: %d of %d missions won, the briefing of mission %d", info->current_mission,
+                    info->number_of_missions, newest);
+                if (game_campaign_choose_original_mission(newest) >= 0) {
+                    window_mission_briefing_show_from_scenario_selection();
+                }
+            }
+            break;
+        case 1:
+        case 3:
+        case 7:
+            graphics_save_screenshot(SCREENSHOT_DISPLAY);
+            break;
+        case 8:
+            system_exit();
+            break;
+        default:
+            break;
+    }
+}
+
 static void run_and_draw(void)
 {
     time_millis time_before_run = system_get_ticks();
     time_set_millis(time_before_run);
+
+    if (data.campaign_screens_test) {
+        campaign_screens_test_step();
+    }
 
     game_run();
     game_draw();
@@ -654,10 +713,11 @@ static void start_multiplayer(const augustus_args *args)
     test_options.lose_at_tick = args->multiplayer.test_lose_at_tick;
     test_options.after_mission_end = args->multiplayer.test_after_mission_end;
     test_options.next_file = args->multiplayer.test_next_file;
+    test_options.map_shot = args->multiplayer.test_map_shot;
     multiplayer_session_set_test_options(&test_options);
 
     if (args->multiplayer.load_file && args->multiplayer.load_after_seconds <= 0) {
-        if (game_file_load_saved_game(args->multiplayer.load_file) == 1) {
+        if (multiplayer_session_test_open(args->multiplayer.load_file)) {
             window_city_show();
         } else {
             SDL_Log("Unable to open saved game %s", args->multiplayer.load_file);
@@ -699,7 +759,7 @@ static void setup(const augustus_args *args)
     update_options.argv = args->argv;
     update_options.disabled = args->coop_update.disabled || args->launch_asset_previewer ||
         args->multiplayer_test.save_file || args->multiplayer.host || args->multiplayer.join_address ||
-        args->multiplayer.load_file || args->multiplayer.log_file;
+        args->multiplayer.load_file || args->multiplayer.log_file || args->coop_test_progress.given;
     multiplayer_update_configure(&update_options);
     if (args->coop_update.check_only || args->coop_update.install_now) {
         // No game files are needed for this: it works before the game knows where Caesar 3 is
@@ -799,6 +859,15 @@ static void setup(const augustus_args *args)
         SDL_Log("Multiplayer test finished with result %d", test_result);
         exit_with_status(test_result);
     }
+
+    // Test runs share the game folder with the player's own game: they leave the player's campaign progress
+    // alone. Without a number every mission is open to them.
+    if (args->coop_test_progress.given || args->multiplayer.log_file) {
+        campaign_player_data_use_test_progress(args->coop_test_progress.given ?
+            args->coop_test_progress.missions_won : 1000);
+    }
+
+    data.campaign_screens_test = args->coop_test_progress.screens;
 
     start_multiplayer(args);
     // The answer arrives while the menu shows, and the main menu offers the update

@@ -131,7 +131,8 @@ static void draw_sidebar_remainder(int x_offset, int is_collapsed)
 static void draw_number_of_messages(int x_offset)
 {
     int messages = city_message_count();
-    int show_messages = game_campaign_is_original() || messages > 0 || scenario_intro_message();
+    int show_messages = game_campaign_is_original() || game_campaign_extra_mission() >= 0 ||
+        messages > 0 || scenario_intro_message();
     buttons_build_expanded[13].enabled = show_messages;
     buttons_build_expanded[14].enabled = city_message_problem_area_count();
     if (show_messages) {

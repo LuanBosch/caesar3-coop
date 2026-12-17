@@ -77,6 +77,7 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
     memset(&output_args->multiplayer_test, 0, sizeof(output_args->multiplayer_test));
     memset(&output_args->multiplayer, 0, sizeof(output_args->multiplayer));
     memset(&output_args->coop_update, 0, sizeof(output_args->coop_update));
+    memset(&output_args->coop_test_progress, 0, sizeof(output_args->coop_test_progress));
     output_args->argc = argc;
     output_args->argv = argv;
 
@@ -234,6 +235,15 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
             i++;
         } else if (strcmp(argv[i], "--mp-test-next-save") == 0 && i + 1 < argc) {
             output_args->multiplayer.test_next_file = argv[i + 1];
+            i++;
+        } else if (strcmp(argv[i], "--mp-test-map-shot") == 0 && i + 1 < argc) {
+            output_args->multiplayer.test_map_shot = atoi(argv[i + 1]);
+            i++;
+        } else if (strcmp(argv[i], "--coop-test-campaign-screens") == 0) {
+            output_args->coop_test_progress.screens = 1;
+        } else if (strcmp(argv[i], "--coop-test-progress") == 0 && i + 1 < argc) {
+            output_args->coop_test_progress.given = 1;
+            output_args->coop_test_progress.missions_won = atoi(argv[i + 1]);
             i++;
         } else if (strcmp(argv[i], "--coop-no-update") == 0) {
             output_args->coop_update.disabled = 1;

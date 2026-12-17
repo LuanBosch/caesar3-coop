@@ -1497,7 +1497,7 @@ static translation_string all_strings[] = {
     {TR_WINDOW_CAMPAIGN_AUTHOR, "Author:"},
     {TR_WINDOW_CAMPAIGN_NO_DESC, "No description"},
     {TR_WINDOW_ORIGINAL_CAMPAIGN_NAME, "Original campaign"},
-    {TR_WINDOW_ORIGINAL_CAMPAIGN_DESC, "The original Caesar 3 campaign from 1998, in all its ancient glory."},
+    {TR_WINDOW_ORIGINAL_CAMPAIGN_DESC, "The original Caesar 3 campaign from 1998, in all its ancient glory, followed by nine missions made by the Augustus community. @PThe missions open one at a time: win a mission to open the next. Players who win a mission together in a co-op game all get the next one."},
     {TR_WINDOW_INVALID_CAMPAIGN_TITLE, "Invalid campaign file"},
     {TR_WINDOW_INVALID_CAMPAIGN_TEXT, "The provided campaign file is invalid.\nPlease check augustus-log.txt in your Augustus directory for details."},
     {TR_WINDOW_CAMPAIGN_MISSION_FAILED_TO_LOAD_TITLE, "Unable to open mission"},

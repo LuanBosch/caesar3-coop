@@ -300,7 +300,8 @@ static void advance_to_next_mission(void)
     if (mission_info) {
         scenario_set_campaign_mission(mission_info->first_scenario);
         int personal_savings = calc_bound(city_emperor_personal_savings(), 0, mission_info->max_personal_savings);
-        setting_set_personal_savings_for_mission(game_campaign_is_custom() ? 0 : scenario_campaign_rank(),
+        // The missions that follow the original campaign take their savings from where custom campaigns do
+        setting_set_personal_savings_for_mission(game_campaign_is_original() ? scenario_campaign_rank() : 0,
             personal_savings);
         window_mission_selection_show();
     } else {
@@ -374,8 +375,10 @@ void window_mission_end_show_won(void)
         char victory_video_utf8[FILE_NAME_MAX];
         encoding_to_utf8(victory_video, victory_video_utf8, FILE_NAME_MAX, encoding_system_uses_decomposed());
         window_video_show(victory_video_utf8, show_end_dialog);
-    } else if (game_campaign_is_active() && !game_campaign_advance_mission(scenario_campaign_mission())) {
-        // Won campaign
+    } else if (game_campaign_is_active() && (!game_campaign_advance_mission(scenario_campaign_mission()) ||
+        (game_campaign_is_original() && scenario_campaign_rank() >= 10))) {
+        // Won campaign. Co-op: also after the last mission of the original game, which keeps its ending
+        // although more missions follow it.
         window_video_show("smk/win_game.smk", show_intermezzo);
     } else {
         if (setting_victory_video()) {
@@ -383,6 +386,15 @@ void window_mission_end_show_won(void)
         } else {
             window_video_show("smk/victory_senate.smk", show_intermezzo);
         }
+    }
+}
+
+void window_mission_end_test_continue(void)
+{
+    if (city_victory_state() == VICTORY_STATE_WON) {
+        sound_music_stop();
+        sound_speech_stop();
+        advance_to_next_mission();
     }
 }
 

@@ -18,6 +18,7 @@ typedef struct {
 } campaign_mission;
 
 campaign_mission *campaign_mission_new(void);
+campaign_mission *campaign_mission_get(unsigned int mission_id);
 campaign_mission *campaign_mission_current(int index);
 campaign_mission *campaign_mission_next(int last_index);
 campaign_scenario *campaign_mission_new_scenario(void);

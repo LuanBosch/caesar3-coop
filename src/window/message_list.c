@@ -116,7 +116,7 @@ static void draw_message_type_button(int x, int y, int focused)
 
 static int review_briefing_button_should_be_active(void)
 {
-    if (game_campaign_is_original()) {
+    if (game_campaign_is_original() || game_campaign_extra_mission() >= 0) {
         return 1;
     }
     if (!scenario_intro_message()) {
@@ -415,7 +415,7 @@ static void button_delete_all_read(const generic_button *button)
 
 static void button_mission_briefing(int param1, int param2)
 {
-    if (game_campaign_is_original() || scenario_intro_message()) {
+    if (game_campaign_is_original() || game_campaign_extra_mission() >= 0 || scenario_intro_message()) {
         window_mission_briefing_show_review();
     }
 }

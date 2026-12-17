@@ -484,8 +484,24 @@ set(MULTIPLAYER_FILES
     ${PROJECT_SOURCE_DIR}/src/multiplayer/update.c
 )
 
+# Co-op: the missions that follow the original campaign, compiled into the program
+set(COOP_MISSION_SOURCES
+    ${PROJECT_SOURCE_DIR}/res/maps/Asciburgium.map
+    ${PROJECT_SOURCE_DIR}/res/maps/Tripontium.map
+    ${PROJECT_SOURCE_DIR}/res/maps/Rigomagus.mapx
+    ${PROJECT_SOURCE_DIR}/res/maps/Brigantium.map
+    ${PROJECT_SOURCE_DIR}/res/maps/Berenice.map
+    ${PROJECT_SOURCE_DIR}/res/maps/Portus_Ostiensis.map
+    "${PROJECT_SOURCE_DIR}/res/maps/Arabia_Petrea_Canyon_of_the_Gods.svx"
+    "${PROJECT_SOURCE_DIR}/res/maps/Godlike OasisV2.svx"
+    "${PROJECT_SOURCE_DIR}/res/maps/River Frontier - Crusade over the Visochitsa.svx"
+)
+include(${PROJECT_SOURCE_DIR}/cmake/coop_missions.cmake)
+
 set(GAME_FILES
+    ${COOP_MISSION_C}
     ${PROJECT_SOURCE_DIR}/src/game/campaign/campaign.c
+    ${PROJECT_SOURCE_DIR}/src/game/campaign/extra_missions.c
     ${PROJECT_SOURCE_DIR}/src/game/campaign/file.c
     ${PROJECT_SOURCE_DIR}/src/game/campaign/mission.c
     ${PROJECT_SOURCE_DIR}/src/game/campaign/original.c
