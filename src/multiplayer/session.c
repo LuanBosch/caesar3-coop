@@ -53,7 +53,11 @@
 #include "city/emperor.h"
 #include "input/hotkey.h"
 #include "input/mouse.h"
+#include "map/aqueduct.h"
+#include "map/building.h"
 #include "map/grid.h"
+#include "map/terrain.h"
+#include "map/water_supply.h"
 #include "multiplayer/call.h"
 #include "multiplayer/call_advisors.h"
 #include "multiplayer/checksum.h"
@@ -419,6 +423,7 @@ static struct {
         time_millis briefing_open_since;
         int mission_choice_made;
         int map_shot_done;
+        int clear_done;
         time_millis screens_step_at;
     } test;
 } data;
@@ -2252,6 +2257,149 @@ static void client_update(time_millis now)
 
 // --- shared: running the simulation ---
 
+// Test helper: which fountains give no water and why, and which houses stand beside one of those
+static void log_water_supply(const char *when)
+{
+    int radius = map_water_supply_fountain_radius();
+    int fountains = 0, giving = 0, no_workers = 0, no_pipes = 0, lines = 0;
+    for (building *b = building_first_of_type(BUILDING_FOUNTAIN); b; b = b->next_of_type) {
+        if (b->state != BUILDING_STATE_IN_USE) {
+            continue;
+        }
+        fountains++;
+        int piped = map_terrain_is(b->grid_offset, TERRAIN_RESERVOIR_RANGE) ? 1 : 0;
+        if (b->has_water_access) {
+            giving++;
+        } else if (!piped) {
+            no_pipes++;
+        } else {
+            no_workers++;
+        }
+        if (!b->has_water_access && lines < 12) {
+            lines++;
+            session_log("TEST: water %s: fountain %d at %d,%d of player %d gives no water: %d workers, pipes %d",
+                when, (int) b->id, b->x, b->y, multiplayer_players_owner_of(b), b->num_workers, piped);
+        }
+    }
+    for (building *r = building_first_of_type(BUILDING_RESERVOIR); r; r = r->next_of_type) {
+        session_log("TEST: water %s: reservoir %d at %d,%d of player %d: state %d, has water %d", when, (int) r->id,
+            r->x, r->y, multiplayer_players_owner_of(r), (int) r->state, r->has_water_access);
+        if (r->state != BUILDING_STATE_IN_USE || (r->has_water_access && data.test.options.map_shot != 4)) {
+            continue;
+        }
+        // The land around a reservoir without water, one line of the log per row of the map:
+        // R reservoir, A aqueduct with water, a aqueduct without, + road, # other building, ~ water, . nothing
+        for (int y = r->y - 14; y <= r->y + 6; y++) {
+            char row[40];
+            int n = 0;
+            for (int x = r->x - 10; x <= r->x + 12 && n < 39; x++) {
+                int offset = map_grid_offset(x, y);
+                char c = '.';
+                if (!map_grid_is_inside(x, y, 1)) {
+                    c = ' ';
+                } else if (map_terrain_is(offset, TERRAIN_AQUEDUCT)) {
+                    c = map_aqueduct_has_water_access_at(offset) ? 'A' : 'a';
+                    if (map_terrain_is(offset, TERRAIN_ROAD)) {
+                        c = map_aqueduct_has_water_access_at(offset) ? 'X' : 'x';
+                    }
+                } else if (map_building_at(offset)) {
+                    c = building_get(map_building_at(offset))->type == BUILDING_RESERVOIR ? 'R' : '#';
+                } else if (map_terrain_is(offset, TERRAIN_ROAD)) {
+                    c = '+';
+                } else if (map_terrain_is(offset, TERRAIN_WATER)) {
+                    c = '~';
+                } else if (map_terrain_is(offset, TERRAIN_NOT_CLEAR)) {
+                    c = ',';
+                }
+                row[n++] = c;
+            }
+            row[n] = 0;
+            session_log("TEST: water map y=%3d x=%d..: %s", y, r->x - 10, row);
+        }
+        for (int y = r->y - 1; y <= r->y + 3; y++) {
+            for (int x = r->x - 1; x <= r->x + 3; x++) {
+                int offset = map_grid_offset(x, y);
+                if (map_building_at(offset) != (int) r->id && !map_terrain_is(offset, TERRAIN_AQUEDUCT) &&
+                    map_terrain_is(offset, TERRAIN_NOT_CLEAR)) {
+                    session_log("TEST: water map: beside the reservoir, %d,%d holds terrain %x (rubble %d, tree %d, shrub %d)",
+                        x, y, (unsigned) map_terrain_get(offset), map_terrain_is(offset, TERRAIN_RUBBLE) ? 1 : 0,
+                        map_terrain_is(offset, TERRAIN_TREE) ? 1 : 0, map_terrain_is(offset, TERRAIN_SHRUB) ? 1 : 0);
+                }
+            }
+        }
+    }
+    int houses = 0, on_fountain = 0, on_well = 0, dry = 0, beside_idle = 0, beside_other_town = 0;
+    int far_lines = 0;
+    lines = 0;
+    for (building_type type = BUILDING_HOUSE_SMALL_TENT; type <= BUILDING_HOUSE_LUXURY_PALACE; type++) {
+        for (building *h = building_first_of_type(type); h; h = h->next_of_type) {
+            if (h->state != BUILDING_STATE_IN_USE || !h->house_size) {
+                continue;
+            }
+            houses++;
+            if (h->has_water_access) {
+                on_fountain++;
+                continue;
+            }
+            if (h->has_well_access) {
+                on_well++;
+            } else {
+                dry++;
+            }
+            // How far the nearest fountain is, in tiles from the fountain to the nearest tile of the house
+            int nearest = 999, nearest_id = 0;
+            for (building *f = building_first_of_type(BUILDING_FOUNTAIN); f; f = f->next_of_type) {
+                if (f->state != BUILDING_STATE_IN_USE) {
+                    continue;
+                }
+                int dx = f->x < h->x ? h->x - f->x : (f->x > h->x + h->size - 1 ? f->x - (h->x + h->size - 1) : 0);
+                int dy = f->y < h->y ? h->y - f->y : (f->y > h->y + h->size - 1 ? f->y - (h->y + h->size - 1) : 0);
+                int distance = dx > dy ? dx : dy;
+                if (distance < nearest) {
+                    nearest = distance;
+                    nearest_id = (int) f->id;
+                }
+            }
+            if (far_lines < 16) {
+                far_lines++;
+                session_log("TEST: water %s: house %d (type %d, %d people) at %d,%d of player %d: well %d, nearest fountain %d "
+                    "is %d tiles away, a fountain reaches %d", when, (int) h->id, (int) h->type, h->house_population, h->x,
+                    h->y, multiplayer_players_owner_of(h), h->has_well_access, nearest_id, nearest, radius);
+            }
+            for (building *f = building_first_of_type(BUILDING_FOUNTAIN); f; f = f->next_of_type) {
+                if (f->state != BUILDING_STATE_IN_USE || f->x + radius < h->x || f->x - radius > h->x + h->size - 1 ||
+                    f->y + radius < h->y || f->y - radius > h->y + h->size - 1) {
+                    continue;
+                }
+                beside_idle++;
+                if (multiplayer_players_owner_of(f) != multiplayer_players_owner_of(h)) {
+                    beside_other_town++;
+                }
+                if (lines < 12) {
+                    lines++;
+                    session_log("TEST: water %s: house %d (type %d) at %d,%d of player %d has no fountain water beside "
+                        "fountain %d of player %d (%d workers, pipes %d)", when, (int) h->id, (int) h->type, h->x, h->y,
+                        multiplayer_players_owner_of(h), (int) f->id, multiplayer_players_owner_of(f), f->num_workers,
+                        map_terrain_is(f->grid_offset, TERRAIN_RESERVOIR_RANGE) ? 1 : 0);
+                }
+                break;
+            }
+        }
+    }
+    session_log("TEST: water %s: %d fountains, %d give water, %d have no workers, %d have no pipes. %d houses: %d on a "
+        "fountain, %d on a well only, %d without water. Houses without fountain water beside a fountain: %d (%d of them "
+        "beside a fountain of another player)", when, fountains, giving, no_workers, no_pipes, houses, on_fountain,
+        on_well, dry, beside_idle, beside_other_town);
+    for (int seat = 0; seat < MULTIPLAYER_SEATS; seat++) {
+        if (multiplayer_players_get(seat)->in_use) {
+            int buildings, needed, allocated;
+            city_labor_water_of_town(seat, &buildings, &needed, &allocated);
+            session_log("TEST: water %s: town %d has %d water buildings that ask for %d workers and got %d", when, seat,
+                buildings, needed, allocated);
+        }
+    }
+}
+
 // Test helper: one line per building, so two computers can be compared building by building
 static void dump_buildings_as_text(const char *directory, const char *prefix)
 {
@@ -3243,12 +3391,54 @@ static void run_test_hooks(time_millis now)
             session_log("TEST: could not open %s", file);
         }
     }
-    if (options->map_shot && data.role == MULTIPLAYER_ROLE_HOST && data.have_state && !data.test.map_shot_done &&
-        data.sim_tick > 10 && window_is(WINDOW_CITY)) {
+    if (options->map_shot && options->map_shot < 3 && data.role == MULTIPLAYER_ROLE_HOST && data.have_state &&
+        !data.test.map_shot_done && data.sim_tick > 10 && window_is(WINDOW_CITY)) {
         data.test.map_shot_done = 1;
         graphics_save_screenshot(SCREENSHOT_MINIMAP);
         if (options->map_shot > 1) {
             graphics_save_screenshot(SCREENSHOT_FULL_CITY);
+        }
+    }
+    if ((options->clear_x || options->clear_y) && data.role == MULTIPLAYER_ROLE_HOST && data.have_state &&
+        data.sim_tick > 40 && !data.test.clear_done && is_tick_safe()) {
+        // Stands in for the player (or the enemy) who takes one piece of an aqueduct away
+        data.test.clear_done = 1;
+        building_construction_order order = { 0 };
+        order.type = BUILDING_CLEAR_LAND;
+        order.x_start = order.x_end = options->clear_x;
+        order.y_start = order.y_end = options->clear_y;
+        order.view_orientation = city_view_orientation();
+        multiplayer_command_issue_build(&order);
+        session_log("TEST: ordered the land at %d,%d cleared at tick %u", options->clear_x, options->clear_y, data.sim_tick);
+    }
+    if (options->map_shot >= 3 && data.role == MULTIPLAYER_ROLE_HOST && data.have_state && data.sim_tick > 60 &&
+        window_is(WINDOW_CITY) && now - data.test.screens_step_at > 2000 && data.test.map_shot_done < 8) {
+        // Pictures of the houses that have no fountain water, one house per picture: the map is moved to
+        // the house first and the picture is taken at the next step
+        data.test.screens_step_at = now;
+        if (data.test.map_shot_done % 2 == 1) {
+            graphics_save_screenshot(SCREENSHOT_DISPLAY);
+            data.test.map_shot_done++;
+        } else {
+            int wanted = data.test.map_shot_done / 2;
+            int seen = 0;
+            int found = 0;
+            for (building_type type = BUILDING_HOUSE_SMALL_TENT; type <= BUILDING_HOUSE_LUXURY_PALACE && !found; type++) {
+                for (building *h = building_first_of_type(type); h; h = h->next_of_type) {
+                    if (h->state != BUILDING_STATE_IN_USE || !h->house_size || h->has_water_access) {
+                        continue;
+                    }
+                    // every third one: houses that stand in a row are all in the same picture
+                    if (seen++ == wanted * 3) {
+                        city_view_go_to_grid_offset(h->grid_offset);
+                        session_log("TEST: picture of house %d at %d,%d of player %d, which has no fountain water",
+                            (int) h->id, h->x, h->y, multiplayer_players_owner_of(h));
+                        found = 1000;
+                        break;
+                    }
+                }
+            }
+            data.test.map_shot_done = found >= 1000 ? data.test.map_shot_done + 1 : 8;
         }
     }
     if (options->game_speed > 0 && data.role == MULTIPLAYER_ROLE_HOST && data.have_state &&
@@ -3512,6 +3702,18 @@ static void run_test_hooks(time_millis now)
         int trips = figure_action_trips_outside_town(&trip_figure, &trip_building, &recent_trips);
         session_log("TEST: goods walkers on their way to another player's building: %d in all, %d in the last 500 "
             "ticks (last: walker type %d to building type %d)", trips, recent_trips, trip_figure, trip_building);
+        log_water_supply("at the end");
+        for (int i = 0; i < multiplayer_feed_num_lines() && i < 6; i++) {
+            const multiplayer_feed_line *line = multiplayer_feed_line_at(i);
+            char text[MULTIPLAYER_FEED_TEXT_MAX];
+            int n = 0;
+            for (; n < MULTIPLAYER_FEED_TEXT_MAX - 1 && line->text[n]; n++) {
+                text[n] = line->text[n] < 127 ? (char) line->text[n] : '?';
+            }
+            text[n] = 0;
+            session_log("TEST: line %d of the feed: kind %d, player %d, place %d: %s", i, (int) line->kind, line->player,
+                line->grid_offset, text);
+        }
         session_log("TEST: workforce of the whole map: %d at work, %d without work, %d missing",
             city_labor_workers_employed(), city_labor_workers_unemployed(), city_labor_workers_needed());
         int own_in, own_out, shared_in, shared_out;

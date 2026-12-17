@@ -44,7 +44,7 @@
 #define EXTRA_INFO_LINE_SPACE 16
 #define EXTRA_INFO_VERTICAL_PADDING 8
 #define EXTRA_INFO_HEIGHT_GAME_SPEED 64
-#define EXTRA_INFO_HEIGHT_UNEMPLOYMENT 48
+#define EXTRA_INFO_HEIGHT_UNEMPLOYMENT 64
 #define EXTRA_INFO_HEIGHT_INVASIONS 48
 #define EXTRA_INFO_HEIGHT_GODS 64
 #define EXTRA_INFO_HEIGHT_RATINGS 176
@@ -540,10 +540,22 @@ static void draw_extra_info_panel(void)
         lang_text_draw(68, 148, data.x_offset + 10, y_offset, FONT_NORMAL_WHITE);
         y_offset += EXTRA_INFO_LINE_SPACE;
 
+        // The amount is the people without work, or below zero the workers that are missing. Both get
+        // a line of their own: the players asked to see how many people they need, not a minus sign.
+        int unemployed = data.unemployment.amount > 0 ? data.unemployment.amount : 0;
+        int workers_needed = data.unemployment.amount < 0 ? -data.unemployment.amount : 0;
         int text_width = text_draw_percentage(data.unemployment.percentage,
             data.x_offset + 10, y_offset, FONT_NORMAL_GREEN);
-        text_draw_number(data.unemployment.amount, '(', ")",
+        text_draw_number(unemployed, '(', ")",
             data.x_offset + 10 + text_width, y_offset, FONT_NORMAL_GREEN, 0);
+        y_offset += EXTRA_INFO_LINE_SPACE;
+
+        font_t needed_font = workers_needed > 0 ? FONT_NORMAL_RED : FONT_NORMAL_GREEN;
+        text_width = lang_text_draw(CUSTOM_TRANSLATION, TR_SIDEBAR_EXTRA_WORKERS_NEEDED_BEFORE,
+            data.x_offset + 10, y_offset, needed_font);
+        text_width += text_draw_number(workers_needed, 0, "", data.x_offset + 10 + text_width, y_offset, needed_font, 0);
+        lang_text_draw(CUSTOM_TRANSLATION, TR_SIDEBAR_EXTRA_WORKERS_NEEDED_AFTER,
+            data.x_offset + 10 + text_width, y_offset, needed_font);
 
         y_offset += EXTRA_INFO_VERTICAL_PADDING * 3;
     }

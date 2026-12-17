@@ -2502,6 +2502,9 @@ static translation_string all_strings[] = {
     {TR_HOTKEY_COOP_GO_TO_PLACE, "Go to newest marker or alarm"},
     {TR_MULTIPLAYER_FEED_LOOK_HINT_BEFORE, "Press"},
     {TR_MULTIPLAYER_FEED_LOOK_HINT_AFTER, "to look."},
+    {TR_MULTIPLAYER_FEED_DRY_RESERVOIR, "A reservoir has run dry: its aqueduct is broken."},
+    {TR_SIDEBAR_EXTRA_WORKERS_NEEDED_BEFORE, "Need"},
+    {TR_SIDEBAR_EXTRA_WORKERS_NEEDED_AFTER, "workers"},
 };
 
 void translation_english(const translation_string **strings, int *num_strings)

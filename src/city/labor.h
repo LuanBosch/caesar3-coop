@@ -28,6 +28,11 @@ void city_labor_change_wages(int amount);
  */
 int city_labor_wages_of_town(int town);
 int city_labor_unemployment_percentage_of_town(int town);
+
+/**
+ * Tests: the buildings of the water service of a town, the workers they ask for and the workers they got
+ */
+void city_labor_water_of_town(int town, int *buildings, int *workers_needed, int *workers_allocated);
 void city_labor_set_town_wages(int town, int wages);
 void city_labor_forget_town_wages(void);
 void city_labor_save_town_wages(buffer *buf);

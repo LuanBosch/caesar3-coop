@@ -16,6 +16,8 @@
 #include "map/property.h"
 #include "map/terrain.h"
 #include "map/tiles.h"
+#include "multiplayer/feed.h"
+#include "multiplayer/session.h"
 #include "scenario/property.h"
 
 #include <string.h>
@@ -191,6 +193,14 @@ static void fill_aqueducts_from_offset(int grid_offset)
 
 void map_water_supply_update_reservoir_fountain(void)
 {
+    // Co-op: which reservoirs had water until now, in the order of the list, to tell the players when one runs dry
+    enum { MAX_WATCHED_RESERVOIRS = 256 };
+    static unsigned char had_water[MAX_WATCHED_RESERVOIRS];
+    int watched = 0;
+    for (building *b = building_first_of_type(BUILDING_RESERVOIR); b && watched < MAX_WATCHED_RESERVOIRS; b = b->next_of_type) {
+        had_water[watched++] = b->state == BUILDING_STATE_IN_USE && b->has_water_access;
+    }
+
     map_terrain_remove_all(TERRAIN_FOUNTAIN_RANGE | TERRAIN_RESERVOIR_RANGE);
     // reservoirs
     set_all_aqueducts_to_no_water();
@@ -225,6 +235,16 @@ void map_water_supply_update_reservoir_fountain(void)
     for (building *b = building_first_of_type(BUILDING_RESERVOIR); b; b = b->next_of_type) {
         if (b->state == BUILDING_STATE_IN_USE && b->has_water_access) {
             map_terrain_add_with_radius(b->x, b->y, 3, map_water_supply_reservoir_radius(), TERRAIN_RESERVOIR_RANGE);
+        }
+    }
+    if (multiplayer_session_is_active()) {
+        // An enemy who walks through an aqueduct leaves one tile of rubble, and a player who clears land
+        // can take a piece along. The fountains behind it stop while everything still looks in place.
+        int index = 0;
+        for (building *b = building_first_of_type(BUILDING_RESERVOIR); b && index < watched; b = b->next_of_type, index++) {
+            if (had_water[index] && b->state == BUILDING_STATE_IN_USE && !b->has_water_access) {
+                multiplayer_feed_note_dry_reservoir(b->grid_offset);
+            }
         }
     }
 

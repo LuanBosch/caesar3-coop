@@ -714,6 +714,8 @@ static void start_multiplayer(const augustus_args *args)
     test_options.after_mission_end = args->multiplayer.test_after_mission_end;
     test_options.next_file = args->multiplayer.test_next_file;
     test_options.map_shot = args->multiplayer.test_map_shot;
+    test_options.clear_x = args->multiplayer.test_clear_x;
+    test_options.clear_y = args->multiplayer.test_clear_y;
     multiplayer_session_set_test_options(&test_options);
 
     if (args->multiplayer.load_file && args->multiplayer.load_after_seconds <= 0) {
@@ -847,6 +849,13 @@ static void setup(const augustus_args *args)
         exit_with_status(2);
     }
 
+    // Test runs share the game folder with the player's own game: they leave the player's campaign progress
+    // and yearly autosaves alone. Without a number every mission is open to them.
+    if (args->coop_test_progress.given || args->multiplayer.log_file || args->multiplayer_test.save_file) {
+        campaign_player_data_use_test_progress(args->coop_test_progress.given ?
+            args->coop_test_progress.missions_won : 1000);
+    }
+
     if (args->multiplayer_test.save_file) {
         multiplayer_test_options options;
         options.save_file = args->multiplayer_test.save_file;
@@ -858,13 +867,6 @@ static void setup(const augustus_args *args)
         int test_result = multiplayer_test_run(&options);
         SDL_Log("Multiplayer test finished with result %d", test_result);
         exit_with_status(test_result);
-    }
-
-    // Test runs share the game folder with the player's own game: they leave the player's campaign progress
-    // alone. Without a number every mission is open to them.
-    if (args->coop_test_progress.given || args->multiplayer.log_file) {
-        campaign_player_data_use_test_progress(args->coop_test_progress.given ?
-            args->coop_test_progress.missions_won : 1000);
     }
 
     data.campaign_screens_test = args->coop_test_progress.screens;

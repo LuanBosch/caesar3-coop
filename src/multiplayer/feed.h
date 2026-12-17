@@ -60,6 +60,14 @@ void multiplayer_feed_note_built(int player, int building_type, int count);
 void multiplayer_feed_note_enemies(int grid_offset);
 
 /**
+ * Notes that a reservoir which had water has none any more: its aqueduct was broken by enemies or
+ * cleared away. Its fountains stop and the houses around them lose their water, which is hard to
+ * see on the map. Shown like an alarm, so the key for going to the newest alarm leads there.
+ * @param grid_offset Where the reservoir is
+ */
+void multiplayer_feed_note_dry_reservoir(int grid_offset);
+
+/**
  * Notes that the people of a player's town have turned angry
  * @param town The player whose town it is
  */

@@ -623,6 +623,10 @@ int game_file_quickload(void)
 
 int game_file_make_yearly_autosave(void)
 {
+    if (campaign_player_data_is_test()) {
+        // Test runs share the saved game folder with the player's own game: his autosaves are his
+        return 0;
+    }
     int next_autosave_slot = config_get(CONFIG_GENERAL_NEXT_AUTOSAVE_SLOT);
     if (next_autosave_slot >= config_get(CONFIG_GP_CH_MAX_AUTOSAVE_SLOTS)) {
         next_autosave_slot = 0;

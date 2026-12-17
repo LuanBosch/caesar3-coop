@@ -238,6 +238,15 @@ int city_labor_wages_of_town(int town)
         wages_of_town(town) : city_data.labor.wages;
 }
 
+void city_labor_water_of_town(int town, int *buildings, int *workers_needed, int *workers_allocated)
+{
+    const labor_category_data *water = town >= 0 && town < MULTIPLAYER_SEATS && multiplayer_players_enabled() ?
+        &towns[town].categories[LABOR_CATEGORY_WATER - 1] : &city_data.labor.categories[LABOR_CATEGORY_WATER - 1];
+    *buildings = water->buildings;
+    *workers_needed = water->workers_needed;
+    *workers_allocated = water->workers_allocated;
+}
+
 int city_labor_unemployment_percentage_of_town(int town)
 {
     return town >= 0 && town < MULTIPLAYER_SEATS && multiplayer_players_enabled() ?

@@ -612,11 +612,12 @@ char widget_top_menu_get_cosmetic_day_of_month(void)
 
 void widget_top_menu_draw(int force)
 {
-    // In a co-op game the player sees the money of their own purse instead of the whole treasury,
-    // and the people of their own town instead of everybody on the map
+    // In a co-op game the player sees the money of their own purse instead of the whole treasury.
+    // The people are those of all towns together, as the players asked on 17 Dec 2026: that is the
+    // number the mission asks for. The Players window has the people of each town.
     int coop = multiplayer_players_enabled();
     int treasury = multiplayer_players_local_money();
-    int population = multiplayer_players_local_people();
+    int population = city_population();
 
     // Skip redraw if nothing changed
     if (!force &&

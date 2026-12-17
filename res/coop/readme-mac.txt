@@ -156,6 +156,15 @@ HOW CO-OP WORKS
 - When the host starts a mission, every player is shown its briefing. The
   city is already running behind it: click the button to go to the city.
 - The city keeps running behind the window of a building you clicked on.
+- The top bar shows the people of all towns together, the number the mission
+  asks for. The Players window shows the people of each town.
+- The side bar shows how many workers your town is short of ("Need 120
+  workers"), next to how many of your people are without work.
+- When a reservoir runs dry, every player gets a red line at the bottom of
+  the map; the key for the newest alarm (G) takes you there. The usual
+  cause is one piece of aqueduct that enemies broke or somebody cleared:
+  the fountains behind it stop, and the houses around them lose their water
+  while everything still looks in place.
 - Workers: the people who live in your houses work in your own buildings
   first. Those you have no work for go to work for the players who are
   short of workers, and theirs come to you when you are short. Whoever

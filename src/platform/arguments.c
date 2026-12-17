@@ -239,6 +239,10 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
         } else if (strcmp(argv[i], "--mp-test-map-shot") == 0 && i + 1 < argc) {
             output_args->multiplayer.test_map_shot = atoi(argv[i + 1]);
             i++;
+        } else if (strcmp(argv[i], "--mp-test-clear-at") == 0 && i + 2 < argc) {
+            output_args->multiplayer.test_clear_x = atoi(argv[i + 1]);
+            output_args->multiplayer.test_clear_y = atoi(argv[i + 2]);
+            i += 2;
         } else if (strcmp(argv[i], "--coop-test-campaign-screens") == 0) {
             output_args->coop_test_progress.screens = 1;
         } else if (strcmp(argv[i], "--coop-test-progress") == 0 && i + 1 < argc) {
