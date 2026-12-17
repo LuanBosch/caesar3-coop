@@ -2466,7 +2466,7 @@ static translation_string all_strings[] = {
     {TR_MULTIPLAYER_TOP_MENU_FUNDS_TOOLTIP, "Your own money in this co-op game. Click Co-op to see what the other players have."},
     {TR_MULTIPLAYER_PLAYERS_HEADER_PEOPLE, "People"},
     {TR_MULTIPLAYER_PLAYERS_HEADER_MOOD, "Mood"},
-    {TR_MULTIPLAYER_PLAYERS_TOWN_HINT, "What you build is yours: only you can change or demolish it, and your legions take their orders from you. Your town has its own people and money, and you set its taxes and wages: the mood of your people, and whether newcomers arrive or people leave, follow from them. Goods, trade and temples are shared, and people you have no work for work for your allies. Every town has its own ratings, but the mission is won with the ratings and the people of all towns together. While a player is away, the others look after that player's town."},
+    {TR_MULTIPLAYER_PLAYERS_TOWN_HINT, "What you build is yours: only you set it up and command your legions. Anyone can clear a building. Your town has its own people and money, and you set its taxes and wages: the mood of your people, and whether newcomers arrive or people leave, follow from them. Goods, trade and temples are shared, and people you have no work for work for your allies. Every town has its own ratings, but the mission is won with the ratings and the people of all towns together. While a player is away, the others look after that player's town."},
     {TR_MULTIPLAYER_BUILDING_OWNER, "Owner:"},
     {TR_MULTIPLAYER_UPDATE_TITLE, "New version"},
     {TR_MULTIPLAYER_UPDATE_OFFER, "Version %1 is ready. You have version %2."},

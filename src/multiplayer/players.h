@@ -92,6 +92,12 @@ int multiplayer_players_has_owner(building *b);
 int multiplayer_players_may_change(building *b);
 
 /**
+ * Whether the player who is deciding right now may clear this building away.
+ * With MULTIPLAYER_SHARED_DEMOLITION that is every player; without it, the same as may_change.
+ */
+int multiplayer_players_may_demolish(building *b);
+
+/**
  * The same for giving orders to a legion: it answers to the player who built its fort
  */
 int multiplayer_players_may_command(const formation *m);
@@ -206,7 +212,10 @@ int multiplayer_players_charge_interest(void);
  *   buildings of the towns that are short of workers, which pay them.
  * TRADE: what imports cost and exports bring in, and the price of a trade route, is split evenly.
  * TEMPLES: for a town's culture rating all places of worship on the map count, against all people.
+ * DEMOLITION (asked for on 17 Dec 2026): every player can clear away any building, also one of
+ *   another player's town. Changing a building's settings stays with its owner.
  */
+#define MULTIPLAYER_SHARED_DEMOLITION 1
 #define MULTIPLAYER_SHARED_GOODS 1
 #define MULTIPLAYER_SHARED_WORKERS 1
 #define MULTIPLAYER_SHARED_TRADE 1

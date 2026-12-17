@@ -406,6 +406,16 @@ int multiplayer_players_may_change(building *b)
     return belongs_to_nobody(b) || may_decide_for(multiplayer_players_owner_of(b));
 }
 
+int multiplayer_players_may_demolish(building *b)
+{
+#if MULTIPLAYER_SHARED_DEMOLITION
+    (void) b;
+    return 1;
+#else
+    return multiplayer_players_may_change(b);
+#endif
+}
+
 int multiplayer_players_owner_of_legion(const formation *m)
 {
     if (m->building_id <= 0 || m->building_id >= building_count()) {

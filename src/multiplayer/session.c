@@ -96,8 +96,10 @@
 // "coop 4" with release 4 (a workforce of their own for every player), "coop 5" with release 5 (own goods),
 // "coop 6" with release 6 (own taxes, wages, mood and migration), "coop 7" with release 7 (own ratings),
 // "coop 11" with release 11 (shared goods, workers, trade and temples), "coop 13" with release 13 (the
-// campaign goes on after mission 11: a copy without those missions would play them by other rules).
-#define COOP_VERSION "coop 13"
+// campaign goes on after mission 11: a copy without those missions would play them by other rules),
+// "coop 14" with release 14 (players can clear each other's buildings; the city sent at the start of a
+// mission says whether the briefing is shown).
+#define COOP_VERSION "coop 14"
 
 #define CHECKSUM_INTERVAL 50       // ticks: once per game day
 #define ADVISOR_REFRESH_INTERVAL 50 // ticks: one game day
@@ -295,6 +297,8 @@ static struct {
     int mission_won;
     int mission_over_announced; // the other side was told
     int mission_start_save_due; // host: a mission was started from its briefing, its first tick writes the save
+    int briefing_due;           // host: the same start: the first city sent tells the other players to show the briefing
+    int briefing_generation;    // host: the city that start belongs to (game_file_load_generation)
     int waiting_reason;    // client: what to tell the player while the city stands still
     time_millis waiting_notice_at;
     struct {
@@ -307,6 +311,7 @@ static struct {
         size_t size;
         uint32_t tick;
         uint32_t epoch;
+        int briefing; // the host has just started this mission from its briefing
         int32_t extra[MULTIPLAYER_EXTRA_STATE_VALUES];
     } pending_snapshot;
     struct {
@@ -371,6 +376,7 @@ static struct {
         int edge_x; // the key test rests the mouse on an edge of the screen: -1, 0 or 1
         int edge_y;
         int owner_rule_broken;
+        int cleared_of_others; // buildings of another player in the game that a clear order took away
         int windows_opened;
         int last_advisor;
         struct {
@@ -410,6 +416,7 @@ static struct {
         uint32_t random_state;
         time_millis window_open_since;
         time_millis mission_over_since;
+        time_millis briefing_open_since;
         int mission_choice_made;
         int map_shot_done;
         time_millis screens_step_at;
@@ -804,6 +811,12 @@ static void execute_due_commands(void)
                 multiplayer_players_count_town(seat, &people, &buildings);
                 if (seat != queued.command.player && multiplayer_players_get(seat)->present &&
                     buildings < buildings_before[seat]) {
+                    if (MULTIPLAYER_SHARED_DEMOLITION && queued.command.type == MULTIPLAYER_COMMAND_BUILD &&
+                        queued.command.params[0] == BUILDING_CLEAR_LAND) {
+                        // Players may clear each other's buildings away
+                        data.test.cleared_of_others += buildings_before[seat] - buildings;
+                        continue;
+                    }
                     data.test.owner_rule_broken++;
                     session_log("TEST: OWNER RULE BROKEN at tick %u: an order of player %d (type %d, first values %d %d %d) "
                         "took %d buildings from player %d", data.sim_tick, queued.command.player,
@@ -1643,9 +1656,15 @@ static void host_resync(time_millis now)
     int32_t extra[MULTIPLAYER_EXTRA_STATE_VALUES];
     multiplayer_extra_state_capture(extra);
 
+    // The host read the briefing before starting this mission; the players who get its city now
+    // are shown the briefing too. Not for a city the host opened later in another way.
+    int with_briefing = data.briefing_due && data.briefing_generation == game_file_load_generation();
+    data.briefing_due = 0;
+
     static byte_writer writer;
     write_u32(&writer, data.epoch);
     write_u32(&writer, data.sim_tick);
+    write_u16(&writer, with_briefing ? 1 : 0);
     write_settings(&writer);
     for (int i = 0; i < MULTIPLAYER_EXTRA_STATE_VALUES; i++) {
         write_u32(&writer, (uint32_t) extra[i]);
@@ -1882,6 +1901,7 @@ static void client_handle_snapshot(byte_reader *reader)
 {
     uint32_t epoch = read_u32(reader);
     uint32_t tick = read_u32(reader);
+    int briefing = read_u16(reader) ? 1 : 0;
     if (data.epoch > 0 && time_get_millis() - data.started_at > 15000) {
         // Test: a snapshot this late is not someone joining, it means the cities differed
         data.test.evidence_frozen = 1;
@@ -1908,6 +1928,7 @@ static void client_handle_snapshot(byte_reader *reader)
     data.pending_snapshot.size = save_size;
     data.pending_snapshot.tick = tick;
     data.pending_snapshot.epoch = epoch;
+    data.pending_snapshot.briefing = briefing;
     // Everything received so far belonged to the city that is about to be replaced
     queue_clear();
     data.authorized = tick;
@@ -2210,6 +2231,15 @@ static void client_update(time_millis now)
         }
         multiplayer_extra_state_apply(data.pending_snapshot.extra);
         session_log("snapshot %u loaded at tick %u", data.epoch, data.sim_tick);
+        if (data.pending_snapshot.briefing) {
+            // The host read the briefing of this mission before starting it. The other players get it
+            // now, over the city that has just started. Nothing waits for them: no tick runs on this
+            // computer while the briefing is open, and it catches up once the player goes to the city.
+            data.pending_snapshot.briefing = 0;
+            if (window_mission_briefing_show_to_joined_player()) {
+                session_log("the briefing of the mission is shown");
+            }
+        }
     }
     if (data.have_state && data.client.last_message_at && now - data.client.last_message_at > HOST_SILENT_MS &&
         is_city_window() && (!data.waiting_notice_at || now - data.waiting_notice_at >= WAITING_NOTICE_INTERVAL_MS)) {
@@ -3277,6 +3307,24 @@ static void run_test_hooks(time_millis now)
             session_log("TEST: the campaign is over, the host is back at the main menu");
         }
     }
+    if (data.role == MULTIPLAYER_ROLE_CLIENT && data.test.log && window_is(WINDOW_MISSION_BRIEFING)) {
+        // Stands in for the joined player who reads the briefing and goes to the city
+        if (!data.test.briefing_open_since) {
+            data.test.briefing_open_since = now ? now : 1;
+        } else if (now - data.test.briefing_open_since > 2500) {
+            data.test.briefing_open_since = 0;
+            if (options->map_shot) {
+                graphics_save_screenshot(SCREENSHOT_DISPLAY);
+            }
+            session_log("TEST: this player read the briefing of mission %d (scenario %d, original game %d, added mission %d)"
+                " and went to the city, %u ticks behind", game_campaign_mission_number(scenario_campaign_mission()),
+                scenario_campaign_mission(), game_campaign_is_original(), game_campaign_extra_mission(),
+                data.authorized - data.sim_tick);
+            window_mission_briefing_test_start();
+        }
+    } else {
+        data.test.briefing_open_since = 0;
+    }
     if (data.have_state && options->close_windows_after_ms > 0 && !data.test.ui.stage &&
         !(data.role == MULTIPLAYER_ROLE_HOST && data.mission_over && options->after_mission_end)) {
         // Stands in for the player who reads a message and clicks it away
@@ -3425,6 +3473,8 @@ static void run_test_hooks(time_millis now)
         session_log("TEST: %d times this player was told that something belongs to another player. "
             "Orders that took a building from another player: %d",
             multiplayer_players_num_refusals(), data.test.owner_rule_broken);
+        session_log("TEST: buildings of another player in the game that clear orders took away: %d",
+            data.test.cleared_of_others);
         for (int seat = 0; seat < MULTIPLAYER_SEATS; seat++) {
             int available, employed, missing, lent, borrowed;
             city_labor_get_town_figures(seat, &available, &employed, &missing);
@@ -3504,6 +3554,8 @@ static void start_common(multiplayer_role role, const char *player_name)
     waiting_lines.count = 0;
     multiplayer_feed_clear();
     data.mission_start_save_due = 0;
+    data.briefing_due = 0;
+    data.pending_snapshot.briefing = 0;
     data.mission_over = 0;
     set_waiting_reason(WAITING_FOR_NOTHING);
     queue_clear();
@@ -3685,6 +3737,7 @@ void multiplayer_session_on_main_menu(void)
         data.have_state = 0;
         data.mission_over = 0;
         data.mission_start_save_due = 0;
+        data.briefing_due = 0;
         queue_clear();
     }
 }
@@ -3713,6 +3766,8 @@ void multiplayer_session_on_mission_start(void)
 {
     if (data.role == MULTIPLAYER_ROLE_HOST) {
         data.mission_start_save_due = 1;
+        data.briefing_due = 1;
+        data.briefing_generation = game_file_load_generation();
     }
 }
 
@@ -3780,6 +3835,12 @@ void multiplayer_session_update(void)
     run_simulation();
     if (data.role == MULTIPLAYER_ROLE_NONE) {
         return;
+    }
+    if (data.have_state && (window_is(WINDOW_BUILDING_INFO) || window_is(WINDOW_MULTIPLAYER_CHAT))) {
+        // The city is seen running behind a building's window and behind the chat line, as it runs
+        // for the other players. Without this the picture behind them only changed once a game day,
+        // which looked like a game that had all but stopped.
+        window_request_refresh();
     }
     // The city ran on under an open building window: what the window shows may be gone
     window_building_info_close_if_outdated();

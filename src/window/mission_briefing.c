@@ -474,7 +474,11 @@ static void button_start_mission(int param1, int param2)
         city_mission_reset_save_start();
         multiplayer_session_on_mission_start();
     }
-    scenario_events_process_all();
+    if (data.back_action != BUTTON_GO_BACK_NONE || !multiplayer_session_is_active()) {
+        // Co-op: a player who only reads the briefing again must not run the events of the scenario
+        // on one computer alone. At the start of a mission the host runs them before its city is sent.
+        scenario_events_process_all();
+    }
 }
 
 static void show(void)
@@ -511,6 +515,15 @@ void window_mission_briefing_show_review(void)
     data.file_loaded = 1;
     data.background_image_id = 0;
     game_campaign_is_original() ? window_intermezzo_show(INTERMEZZO_MISSION_BRIEFING, show) : show();
+}
+
+int window_mission_briefing_show_to_joined_player(void)
+{
+    if (!has_briefing_message()) {
+        return 0;
+    }
+    window_mission_briefing_show_review();
+    return 1;
 }
 
 void window_mission_briefing_show_from_scenario_selection(void)

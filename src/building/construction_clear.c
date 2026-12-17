@@ -53,7 +53,7 @@ static int left_standing_for_owner = -1;
 static int is_building_of_another_player_at(int grid_offset)
 {
     int building_id = map_building_at(grid_offset);
-    return building_id && !multiplayer_players_may_change(building_get(building_id));
+    return building_id && !multiplayer_players_may_demolish(building_get(building_id));
 }
 
 static building *get_deletable_building(int grid_offset)
@@ -76,7 +76,7 @@ static building *get_deletable_building(int grid_offset)
     if (b->state == BUILDING_STATE_DELETED_BY_PLAYER || b->is_deleted) {
         return 0;
     }
-    if (!multiplayer_players_may_change(b)) {
+    if (!multiplayer_players_may_demolish(b)) {
         left_standing_for_owner = multiplayer_players_owner_of(b);
         return 0;
     }

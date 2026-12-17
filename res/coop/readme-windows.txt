@@ -87,11 +87,14 @@ Over the internet (without extra programs):
 
 HOW CO-OP WORKS
 ---------------
-- Your own town: what you build is yours. Only you can demolish it or change
-  its settings (the orders of a warehouse or granary, mothballing and so on).
-  The window of a building shows who owns it. If you try to change something
-  of another player, nothing happens and a line at the top of the screen
-  says whose it is.
+- Your own town: what you build is yours. Only you can change its settings
+  (the orders of a warehouse or granary, mothballing and so on). The window
+  of a building shows who owns it. If you try to change something of another
+  player, nothing happens and a line at the top of the screen says whose it
+  is. Clearing is open to all: any player can clear away any building.
+- When the host starts a mission, every player is shown its briefing. The
+  city is already running behind it: click the button to go to the city.
+- The city keeps running behind the window of a building you clicked on.
 - Workers: the people who live in your houses work in your own buildings
   first. Those you have no work for go to work for the players who are
   short of workers, and theirs come to you when you are short. Whoever
