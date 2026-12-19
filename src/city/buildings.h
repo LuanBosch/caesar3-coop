@@ -7,6 +7,11 @@ int city_buildings_has_senate(void);
 int city_buildings_has_governor_house(void);
 
 int city_buildings_has_barracks(void);
+/**
+ * Whether no more barracks may be built: the city has its one barracks, or in a co-op game one for
+ * every player. Never with the setting for any number of barracks.
+ */
+int city_buildings_barracks_limit_reached(void);
 int city_buildings_get_barracks(void);
 
 int city_buildings_has_mess_hall(void);

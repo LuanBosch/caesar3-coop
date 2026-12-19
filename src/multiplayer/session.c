@@ -6,6 +6,8 @@
 #include "building/rotation.h"
 #include "building/state.h"
 #include "city/finance.h"
+#include "city/buildings.h"
+#include "building/count.h"
 #include "city/labor.h"
 #include "city/migration.h"
 #include "city/ratings.h"
@@ -56,6 +58,8 @@
 #include "map/aqueduct.h"
 #include "map/building.h"
 #include "map/grid.h"
+#include "map/road_network.h"
+#include "map/road_access.h"
 #include "map/terrain.h"
 #include "map/water_supply.h"
 #include "multiplayer/call.h"
@@ -102,8 +106,8 @@
 // "coop 11" with release 11 (shared goods, workers, trade and temples), "coop 13" with release 13 (the
 // campaign goes on after mission 11: a copy without those missions would play them by other rules),
 // "coop 14" with release 14 (players can clear each other's buildings; the city sent at the start of a
-// mission says whether the briefing is shown).
-#define COOP_VERSION "coop 14"
+// mission says whether the briefing is shown), "coop 16" with release 16 (one barracks for every player).
+#define COOP_VERSION "coop 16"
 
 #define CHECKSUM_INTERVAL 50       // ticks: once per game day
 #define ADVISOR_REFRESH_INTERVAL 50 // ticks: one game day
@@ -424,6 +428,8 @@ static struct {
         int mission_choice_made;
         int map_shot_done;
         int clear_done;
+        int barracks_orders;
+        int fort_ordered;
         time_millis screens_step_at;
     } test;
 } data;
@@ -2257,6 +2263,90 @@ static void client_update(time_millis now)
 
 // --- shared: running the simulation ---
 
+// Test helper: free land for a building of this size beside a road of the city's own road network
+static int test_find_building_spot_of(int width, int height, int beside_road, int *x_out, int *y_out);
+
+static int test_find_building_spot(int size, int *x_out, int *y_out)
+{
+    return test_find_building_spot_of(size, size, 1, x_out, y_out);
+}
+
+static int test_find_building_spot_of(int width, int height, int beside_road, int *x_out, int *y_out)
+{
+    int size = width > height ? width : height;
+    int network = 0;
+    for (building *w = building_first_of_type(BUILDING_WAREHOUSE); w && !network; w = w->next_of_type) {
+        if (w->state == BUILDING_STATE_IN_USE) {
+            network = w->road_network_id;
+        }
+    }
+    for (int y = 2; y < map_grid_height() - size - 2; y++) {
+        for (int x = 2; x < map_grid_width() - size - 2; x++) {
+            int is_free = 1;
+            for (int dy = 0; dy < height && is_free; dy++) {
+                for (int dx = 0; dx < width && is_free; dx++) {
+                    int offset = map_grid_offset(x + dx, y + dy);
+                    if (map_terrain_is(offset, TERRAIN_NOT_CLEAR) || map_terrain_is(offset, TERRAIN_AQUEDUCT) ||
+                        map_building_at(offset)) {
+                        is_free = 0;
+                    }
+                }
+            }
+            map_point road;
+            if (!is_free || (beside_road && (!map_has_road_access(x, y, size, &road) ||
+                (network && map_road_network_get(map_grid_offset(road.x, road.y)) != network)))) {
+                continue;
+            }
+            *x_out = x;
+            *y_out = y;
+            return 1;
+        }
+    }
+    return 0;
+}
+
+// Test helper: the barracks of the map, whose they are and whether they work
+static void log_barracks(void)
+{
+    int count = 0;
+    for (building *b = building_first_of_type(BUILDING_BARRACKS); b; b = b->next_of_type) {
+        if (b->state != BUILDING_STATE_IN_USE && b->state != BUILDING_STATE_CREATED &&
+            b->state != BUILDING_STATE_MOTHBALLED) {
+            continue;
+        }
+        count++;
+        session_log("TEST: barracks %d at %d,%d of player %d: %d workers, %d weapons, road network %d", (int) b->id, b->x,
+            b->y, multiplayer_players_owner_of(b), b->num_workers, b->resources[RESOURCE_WEAPONS], b->road_network_id);
+    }
+    int soldiers = 0, places = 0, legions = 0;
+    for (int i = 1; i < formation_count(); i++) {
+        const formation *m = formation_get(i);
+        if (m->in_use && m->is_legion) {
+            legions++;
+            soldiers += m->num_figures;
+            places += m->max_figures;
+        }
+    }
+    // What the barracks have to train for and with: legionaries take one weapon each, the others none
+    int legionaries = 0, legionary_places = 0;
+    for (int i = 1; i < formation_count(); i++) {
+        const formation *m = formation_get(i);
+        if (m->in_use && m->is_legion && m->figure_type == FIGURE_FORT_LEGIONARY) {
+            legionaries += m->num_figures;
+            legionary_places += m->max_figures;
+        }
+    }
+    session_log("TEST: army: legionaries %d of %d, other soldiers %d of %d. Weapons in warehouses %d, weapons workshops %d "
+        "(at work %d), iron mines %d, armouries %d, academies %d, mess halls %d", legionaries, legionary_places,
+        soldiers - legionaries, places - legionary_places, city_resource_count_warehouses_amount(RESOURCE_WEAPONS),
+        building_count_total(BUILDING_WEAPONS_WORKSHOP), building_count_active(BUILDING_WEAPONS_WORKSHOP),
+        building_count_total(BUILDING_IRON_MINE), building_count_total(BUILDING_ARMOURY),
+        building_count_total(BUILDING_MILITARY_ACADEMY), building_count_total(BUILDING_MESS_HALL));
+    session_log("TEST: barracks on the map: %d, allowed %d. %d legions with %d of %d soldiers at tick %u. This player's "
+        "orders for a barracks: %d", count, multiplayer_players_barracks_allowed(), legions, soldiers, places,
+        data.sim_tick, data.test.barracks_orders);
+}
+
 // Test helper: which fountains give no water and why, and which houses stand beside one of those
 static void log_water_supply(const char *when)
 {
@@ -3399,6 +3489,43 @@ static void run_test_hooks(time_millis now)
             graphics_save_screenshot(SCREENSHOT_FULL_CITY);
         }
     }
+    if (data.have_state && is_tick_safe() && data.test.barracks_orders < options->build_barracks &&
+        data.sim_tick > (uint32_t) (60 + 80 * data.local_player + 400 * data.test.barracks_orders)) {
+        // Every player tries to build a barracks twice, one player after the other: the map takes one
+        // for every player in the game and refuses the rest
+        data.test.barracks_orders++;
+        int x, y;
+        if (test_find_building_spot(3, &x, &y)) {
+            building_construction_order order = { 0 };
+            order.type = BUILDING_BARRACKS;
+            order.x_start = order.x_end = x;
+            order.y_start = order.y_end = y;
+            order.view_orientation = city_view_orientation();
+            multiplayer_command_issue_build(&order);
+            session_log("TEST: ordered a barracks at %d,%d at tick %u, the map %s", x, y, data.sim_tick,
+                city_buildings_barracks_limit_reached() ? "has its barracks already" : "has room for one");
+        } else {
+            session_log("TEST: no free land for a barracks");
+        }
+    }
+    if (options->build_fort && data.role == MULTIPLAYER_ROLE_HOST && data.have_state && is_tick_safe() &&
+        !data.test.fort_ordered && data.sim_tick > 320) {
+        // A fort with no soldiers yet: every barracks that has workers trains for it. The fort stands at
+        // the left of the free land, its parade ground to the right of it (the fort is not turned).
+        data.test.fort_ordered = 1;
+        int x, y;
+        if (test_find_building_spot_of(8, 6, 0, &x, &y)) {
+            building_construction_order order = { 0 };
+            order.type = BUILDING_FORT_JAVELIN;
+            order.x_start = order.x_end = x;
+            order.y_start = order.y_end = y + 1;
+            order.view_orientation = city_view_orientation();
+            multiplayer_command_issue_build(&order);
+            session_log("TEST: ordered a fort for javelin throwers at %d,%d at tick %u", x, y + 1, data.sim_tick);
+        } else {
+            session_log("TEST: no free land for a fort");
+        }
+    }
     if ((options->clear_x || options->clear_y) && data.role == MULTIPLAYER_ROLE_HOST && data.have_state &&
         data.sim_tick > 40 && !data.test.clear_done && is_tick_safe()) {
         // Stands in for the player (or the enemy) who takes one piece of an aqueduct away
@@ -3703,6 +3830,7 @@ static void run_test_hooks(time_millis now)
         session_log("TEST: goods walkers on their way to another player's building: %d in all, %d in the last 500 "
             "ticks (last: walker type %d to building type %d)", trips, recent_trips, trip_figure, trip_building);
         log_water_supply("at the end");
+        log_barracks();
         for (int i = 0; i < multiplayer_feed_num_lines() && i < 6; i++) {
             const multiplayer_feed_line *line = multiplayer_feed_line_at(i);
             char text[MULTIPLAYER_FEED_TEXT_MAX];

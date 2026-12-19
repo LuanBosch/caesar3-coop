@@ -714,6 +714,8 @@ static void start_multiplayer(const augustus_args *args)
     test_options.after_mission_end = args->multiplayer.test_after_mission_end;
     test_options.next_file = args->multiplayer.test_next_file;
     test_options.map_shot = args->multiplayer.test_map_shot;
+    test_options.build_barracks = args->multiplayer.test_build_barracks;
+    test_options.build_fort = args->multiplayer.test_build_fort;
     test_options.clear_x = args->multiplayer.test_clear_x;
     test_options.clear_y = args->multiplayer.test_clear_y;
     multiplayer_session_set_test_options(&test_options);

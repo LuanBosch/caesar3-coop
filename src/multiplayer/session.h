@@ -69,6 +69,11 @@ typedef struct {
     int map_shot;                /**< Host: saves a picture of the mini map once the city is open, 2: and of the
                                       whole map; 3: pictures of the houses that have no fountain water;
                                       4: the end of test lines draw the land around every reservoir */
+    int build_barracks;          /**< Every player with this orders a barracks this many times, one player after
+                                      the other, on free land beside the city's roads: the map takes one for
+                                      every player */
+    int build_fort;              /**< Host: orders a fort for javelin throwers (they need no weapons) once the
+                                      city has run a while, so that the barracks have soldiers to train */
     int clear_x;                 /**< Host: orders the land at this place cleared once the city runs, as a player */
     int clear_y;                 /**< would who takes a piece of an aqueduct away (0, 0: nothing) */
 } multiplayer_session_test_options;

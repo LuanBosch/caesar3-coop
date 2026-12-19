@@ -2505,6 +2505,7 @@ static translation_string all_strings[] = {
     {TR_MULTIPLAYER_FEED_DRY_RESERVOIR, "A reservoir has run dry: its aqueduct is broken."},
     {TR_SIDEBAR_EXTRA_WORKERS_NEEDED_BEFORE, "Need"},
     {TR_SIDEBAR_EXTRA_WORKERS_NEEDED_AFTER, "workers"},
+    {TR_MULTIPLAYER_BARRACKS_LIMIT, "This map already has a barracks for every player."},
 };
 
 void translation_english(const translation_string **strings, int *num_strings)

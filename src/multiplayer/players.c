@@ -406,6 +406,20 @@ int multiplayer_players_may_change(building *b)
     return belongs_to_nobody(b) || may_decide_for(multiplayer_players_owner_of(b));
 }
 
+int multiplayer_players_barracks_allowed(void)
+{
+    if (!multiplayer_players_enabled()) {
+        return 1;
+    }
+    int players = 0;
+    for (int i = 0; i < MULTIPLAYER_SEATS; i++) {
+        if (data.seats[i].in_use) {
+            players++;
+        }
+    }
+    return players > 0 ? players : 1;
+}
+
 int multiplayer_players_may_demolish(building *b)
 {
 #if MULTIPLAYER_SHARED_DEMOLITION

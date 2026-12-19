@@ -3,6 +3,8 @@
 #include "building/highway_station.h"
 #include "city/data_private.h"
 #include "core/calc.h"
+#include "core/config.h"
+#include "multiplayer/players.h"
 
 #define NUM_PLAGUE_BUILDINGS sizeof(PLAGUE_BUILDINGS) / sizeof(building_type)
 
@@ -41,6 +43,21 @@ int city_buildings_has_barracks(void)
 int city_buildings_get_barracks(void)
 {
     return get_first_working_building(BUILDING_BARRACKS)->id;
+}
+
+int city_buildings_barracks_limit_reached(void)
+{
+    if (config_get(CONFIG_GP_CH_MULTIPLE_BARRACKS)) {
+        return 0;
+    }
+    int barracks = 0;
+    for (building *b = building_first_of_type(BUILDING_BARRACKS); b; b = b->next_of_type) {
+        if (b->state == BUILDING_STATE_IN_USE || b->state == BUILDING_STATE_CREATED ||
+            b->state == BUILDING_STATE_MOTHBALLED) {
+            barracks++;
+        }
+    }
+    return barracks >= multiplayer_players_barracks_allowed();
 }
 
 int city_buildings_has_mess_hall(void)

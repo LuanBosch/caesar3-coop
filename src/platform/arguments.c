@@ -239,6 +239,11 @@ int platform_parse_arguments(int argc, char **argv, augustus_args *output_args)
         } else if (strcmp(argv[i], "--mp-test-map-shot") == 0 && i + 1 < argc) {
             output_args->multiplayer.test_map_shot = atoi(argv[i + 1]);
             i++;
+        } else if (strcmp(argv[i], "--mp-test-build-barracks") == 0 && i + 1 < argc) {
+            output_args->multiplayer.test_build_barracks = atoi(argv[i + 1]);
+            i++;
+        } else if (strcmp(argv[i], "--mp-test-build-fort") == 0) {
+            output_args->multiplayer.test_build_fort = 1;
         } else if (strcmp(argv[i], "--mp-test-clear-at") == 0 && i + 2 < argc) {
             output_args->multiplayer.test_clear_x = atoi(argv[i + 1]);
             output_args->multiplayer.test_clear_y = atoi(argv[i + 2]);

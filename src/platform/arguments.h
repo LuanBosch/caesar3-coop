@@ -55,6 +55,8 @@ typedef struct {
         int test_after_mission_end;
         const char *test_next_file;
         int test_map_shot;
+        int test_build_barracks;
+        int test_build_fort;
         int test_clear_x;
         int test_clear_y;
     } multiplayer;

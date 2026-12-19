@@ -900,8 +900,7 @@ static int should_mark_for_construction(building_type type)
         return 0;
     } else if (type == BUILDING_HIGHWAY_STATION && (city_buildings_has_highway_station() || !city_buildings_has_workcamp())) {
         return 0;
-    } else if (type == BUILDING_BARRACKS && city_buildings_has_barracks() &&
-        !config_get(CONFIG_GP_CH_MULTIPLE_BARRACKS)) {
+    } else if (type == BUILDING_BARRACKS && city_buildings_barracks_limit_reached()) {
         return 0;
     } else if (type == BUILDING_MESS_HALL && city_buildings_has_mess_hall()) {
         return 0;

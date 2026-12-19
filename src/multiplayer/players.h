@@ -98,6 +98,13 @@ int multiplayer_players_may_change(building *b);
 int multiplayer_players_may_demolish(building *b);
 
 /**
+ * How many barracks the map may have: one for every player who has a seat in this city, whoever
+ * builds them. The players asked for this on 19 Dec 2026: with one barracks for all of them, the
+ * soldiers of the harder provinces could not be trained fast enough. 1 outside a co-op game.
+ */
+int multiplayer_players_barracks_allowed(void);
+
+/**
  * The same for giving orders to a legion: it answers to the player who built its fort
  */
 int multiplayer_players_may_command(const formation *m);

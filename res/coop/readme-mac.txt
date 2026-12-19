@@ -156,6 +156,10 @@ HOW CO-OP WORKS
 - When the host starts a mission, every player is shown its briefing. The
   city is already running behind it: click the button to go to the city.
 - The city keeps running behind the window of a building you clicked on.
+- The map takes one barracks for every player in the game, whoever builds
+  them: two players can have two barracks, four players four. A barracks
+  with all its workers trains one soldier every nine days, so a second one
+  fills your forts twice as fast. Legionaries still need one weapon each.
 - The top bar shows the people of all towns together, the number the mission
   asks for. The Players window shows the people of each town.
 - The side bar shows how many workers your town is short of ("Need 120

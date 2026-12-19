@@ -18,6 +18,8 @@
 #include "city/finance.h"
 #include "city/view.h"
 #include "city/warning.h"
+#include "multiplayer/players.h"
+#include "translation/translation.h"
 #include "core/config.h"
 #include "core/image.h"
 #include "core/random.h"
@@ -813,8 +815,13 @@ int building_construction_place_building(building_type type, int x, int y, int e
         city_warning_show(WARNING_ONE_BUILDING_OF_TYPE, NEW_WARNING_SLOT);
         return 0;
     }
-    if (type == BUILDING_BARRACKS && city_buildings_has_barracks() && !config_get(CONFIG_GP_CH_MULTIPLE_BARRACKS)) {
-        city_warning_show(WARNING_ONE_BUILDING_OF_TYPE, NEW_WARNING_SLOT);
+    if (type == BUILDING_BARRACKS && city_buildings_barracks_limit_reached()) {
+        if (multiplayer_players_enabled()) {
+            // Co-op: the map has one barracks for every player
+            city_warning_show_custom(translation_for(TR_MULTIPLAYER_BARRACKS_LIMIT), NEW_WARNING_SLOT);
+        } else {
+            city_warning_show(WARNING_ONE_BUILDING_OF_TYPE, NEW_WARNING_SLOT);
+        }
         return 0;
     }
     if (type == BUILDING_MESS_HALL && city_buildings_has_mess_hall()) {
